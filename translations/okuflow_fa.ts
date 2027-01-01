@@ -396,6 +396,10 @@
             <translation>کاهش بازتاب خیره‌کننده</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>بزرگ‌نمایی بهبودیافته</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

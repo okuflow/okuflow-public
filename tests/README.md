@@ -2165,7 +2165,15 @@ inside a successfully exercised H.264 fixture is reported separately by that
 fixture. `windows-cuda-kernels` permits the CUDA delta selection but still
 requires each of its six registered cases in that selection to pass.
 
-The bundle script chooses CPU/CUDA profiles from its requested build and the
+Full bundles use `windows-release` on all PCs. It requires the CPU checks,
+offline CUDA architecture coverage, AMD object and model checks and CPU
+effects. It also requires registration and execution of the CUDA, Maxine,
+GPU codec, GPU scene, portable effects and HIP runtime fixtures. Only those
+device fixtures may report `Unavailable` via CTest return code 77. Failures,
+disabled cases, regex skips and skipped required Qt rows still block release.
+The strict CUDA profiles remain available for hardware verification.
+
+The bundle script chooses CPU or full release checks from its build and the
 runner verifies the configured cache matches. The ledger records a separate
 `capabilityChecks` receipt with `Passed`, `Failed`, `Blocked`, `NotRun` case
 states and exact result fingerprints. Original CTest skip/failure evidence is
@@ -2424,10 +2432,10 @@ the next frame without retiring the healthy model. The opt-in
 app's settings-generation path with no agent target, then restores its fixture
 configuration. This is Qt-offscreen, without a native window or real camera.
 
-The strict `windows-cuda` release profile requires all three Maxine fixtures
+The strict `windows-cuda` hardware profile requires all three Maxine fixtures
 (`maxine_lifecycle_cuda`, `maxine_navigation_cuda`, `maxine_async_cuda`) in
 addition to its existing requirements. The kernel-only profile is unchanged.
-A missing, skipped or incomplete required fixture cannot certify a release.
+A missing, skipped or incomplete required fixture cannot certify hardware support.
 Helpers remain private test outputs and must never enter application staging.
 
 ```powershell

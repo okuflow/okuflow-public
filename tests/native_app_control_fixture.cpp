@@ -1704,10 +1704,12 @@ private slots:
             QVERIFY(AppControlTarget::SelectedMediaImageFieldAvailable(field,false));
         QVERIFY(!AppControlTarget::SelectedMediaImageFieldAvailable(Field::DebugView,true));
         for(const auto field:{Field::Blur,Field::Spatial,Field::Adaptive,Field::AutoContrast,
-                              Field::Keystone,Field::FocusDetection,Field::SmartSharpen})
+                              Field::Keystone,Field::FocusDetection,Field::SmartSharpen,Field::Temporal,
+                              Field::TemporalAlpha,Field::Stabilization,Field::BumpHold,Field::KeystonePaused,
+                              Field::Hysteresis,Field::HysteresisStrength,Field::SuperResEnabled,
+                              Field::SuperResStrength,Field::SuperResPrefer2x,Field::SuperResUltra1440p})
             QVERIFY(AppControlTarget::SelectedMediaImageFieldAvailable(field,false,true));
-        for(const auto field:{Field::Temporal,Field::Stabilization,Field::BumpHold,Field::KeystonePaused,
-                              Field::SuperResEnabled,Field::DebugView,Field::Hysteresis})
+        for(const auto field:{Field::SuperResPerformanceOverride,Field::DebugView})
             QVERIFY(!AppControlTarget::SelectedMediaImageFieldAvailable(field,false,true));
     }
     void selectedCpuMediaRejectsGpuEffectMutations() {

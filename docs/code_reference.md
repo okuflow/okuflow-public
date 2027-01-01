@@ -11,21 +11,34 @@
 - `processing::PortablePipeline` transfers a `Key`, settings, owned frame and
   LUT into a one-element pending slot. `State::Work` runs `Processor::Run`.
   `Drain` hands the newest completed `Result` to the owner on its thread.
-  `Reset` fences earlier completions and releases device resources on the worker.
+  `Reset` fences earlier completions. The worker releases idle devices after ten seconds.
+  `Key::Continues` controls motion and ink history. `Tracking`, `PauseTracking`
+  and `StepCorrection` keep screen corrections on the submission thread.
+  `CurrentCorrection` and `PauseCorrection` dispatch the UI and control requests.
   `Geometry::Apply` tracks translation, bump hold and perspective before
   `BuildPasses` samples contrast and focus into stream-local `EffectState`.
-  `CreateDirectXCompute`, `CreateVulkanCompute` and `CreateCpuCompute` implement
-  the same `Compute::Run` contract for ordered BGRA8 passes.
+  `CreateAmdCompute`, `CreateDirectXCompute`, `CreateVulkanCompute` and `CreateCpuCompute` implement
+  the same `Compute::Run` contract for ordered BGRA8 passes. `RadeonLuid`
+  binds each HIP session to the selected DXGI adapter. `AmdCompute` dispatches
+  `image_pass` and synchronizes before returning host pixels.
+  `Enlarge` produces a display-only `EnlargedScene` for `PresentFitted`.
+  `PortableZoomView` and `setPortableZoomControls` select accessible labels
+  and hide the Maxine override on portable views.
 - `BuildCompositeAndPresent` and `PresentSelectedMediaPixels` retain source
   identity and neutral analysis separately. `SceneViewRecipe` describes what
   can be reproduced from an original frame. `CameraFocusAcceptable` uses
   the displayed pipeline. `OnPortableSceneProcessed` records the applied
   request. The control service exposes the backend and supported effects.
 - `uct::PaddleCandidates` supplies both `AutomaticRecognizer` and
-  `PrepareInstalledModels`. `PaddleImageRecognizer` adapts CPU, DirectML
+  `PrepareInstalledModels`. `PaddleImageRecognizer` adapts CPU, AMD HIP, DirectML
   and Vulkan `PaddleInferenceSession` instances to one recognition pipeline.
+  A session with a `RowCapacity` returns `PaddleBestSteps` from `ReadRows`.
+  `PaddleReadRows` groups lines by `RowWidth`, widest first, and returns them
+  in detected order through `PaddleDecodeBest`.
   `LoadPaddleAssets` can return verified snapshots in `PaddleGraphs` for ORT.
-  `OpenDirectMlSession` caches shape-specific graphs, `OpenVulkanSession`
+  `OpenDirectMlSession` caches shape-specific graphs
+  that `EditPaddleGraph` has changed in memory, `OpenAmdSessions` runs both
+  networks through HIP ([native AMD](uct_amd.md)), `OpenVulkanSession`
   validates converted medium graphs, and `OpenPaddleCpuSession` uses the
   CPU provider. `LoadOrtRuntime` shares the pinned module and environment.
 - `formula::Prepare` tries the NVIDIA path when selected. `PreparePortable`

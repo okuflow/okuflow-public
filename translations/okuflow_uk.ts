@@ -396,6 +396,10 @@
             <translation>Усувати відблиски</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Покращене збільшення</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

@@ -3328,7 +3328,9 @@ class PaddleTests final : public QObject
                 QVERIFY(step.backend >= first && int(step.backend) > previous);
                 previous = int(step.backend);
             }
-            if (first != ComputeBackend::Nvidia) QCOMPARE(chain.front().backend, first);
+            // Without the opt-in AMD build, DirectML is the next candidate.
+            if (first == ComputeBackend::Amd && !AmdBackendBuilt()) QCOMPARE(chain.front().backend, ComputeBackend::DirectX);
+            else if (first != ComputeBackend::Nvidia) QCOMPARE(chain.front().backend, first);
         }
         ModelSettings other;
         other.gpuRecognizer = ModelTier::Tiny;
@@ -3382,9 +3384,21 @@ class PaddleTests final : public QObject
     void optionalPortableOcr_data()
     {
         QTest::addColumn<int>("kind");
-        QTest::newRow("directml") << int(ComputeBackend::DirectX);
-        QTest::newRow("vulkan") << int(ComputeBackend::Vulkan);
-        QTest::newRow("cpu") << int(ComputeBackend::Cpu);
+        QTest::addColumn<int>("detector");
+        QTest::addColumn<int>("recognizer");
+        constexpr auto medium = int(ModelTier::Medium);
+        for (const auto provider : {ComputeBackend::Amd, ComputeBackend::DirectX}) {
+            const auto name = provider == ComputeBackend::Amd ? QStringLiteral("amd") : QStringLiteral("directml");
+            QTest::newRow(qPrintable(name)) << int(provider) << medium << medium;
+            for (const auto det : {ModelTier::Tiny, ModelTier::Small, ModelTier::Medium})
+                for (const auto rec : {ModelTier::Tiny, ModelTier::Small, ModelTier::Medium}) {
+                    if (det == ModelTier::Medium && rec == ModelTier::Medium) continue;
+                    const auto row = name + "-" + ModelTierToken(det) + "-" + ModelTierToken(rec);
+                    QTest::newRow(qPrintable(row)) << int(provider) << int(det) << int(rec);
+                }
+        }
+        QTest::newRow("vulkan") << int(ComputeBackend::Vulkan) << medium << medium;
+        QTest::newRow("cpu") << int(ComputeBackend::Cpu) << medium << medium;
     }
     void optionalPortableOcr()
     {
@@ -3392,10 +3406,19 @@ class PaddleTests final : public QObject
             QSKIP("Explicit portable OCR acceptance not selected.");
         QFETCH(int,kind);
         const auto first = static_cast<ComputeBackend>(kind);
-        auto candidates = PaddleCandidates({}, {}, first);
+        if (first == ComputeBackend::Amd && !AmdBackendBuilt()) QSKIP("Built without the native AMD path.");
+        QFETCH(int,detector);
+        QFETCH(int,recognizer);
+        ModelSettings settings;
+        settings.gpuDetector = ModelTier(detector);
+        settings.gpuRecognizer = ModelTier(recognizer);
+        auto candidates = PaddleCandidates(settings, {}, first);
         QCOMPARE(candidates.front().backend, first);
         auto& backend = candidates.front().recognizer;
         const auto status = backend->Initialize();
+        if (first == ComputeBackend::Amd && status.state != BackendState::kReady
+            && !qEnvironmentVariableIsSet("OKUFLOW_TEST_REQUIRE_AMD"))
+            QSKIP(qPrintable(status.detail));
         QVERIFY2(status.state == BackendState::kReady, qPrintable(status.detail));
         QCOMPARE(status.usesGpu, first != ComputeBackend::Cpu);
         QVERIFY(!backend->WantsDeviceInput());

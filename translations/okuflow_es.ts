@@ -396,6 +396,10 @@
             <translation>Suprimir el deslumbramiento</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Zoom mejorado</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

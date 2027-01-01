@@ -264,25 +264,76 @@ Windows FC otherwise refuses even when copying the same file succeeds.
 
 ### Automated build, package and publication
 
-`scripts/publish_windows_release.ps1` joins the existing release steps into one
-command on a suitably equipped Windows/NVIDIA build machine. It runs the full
-tracked shipping/CPU/CUDA matrix and the separate shipping-bundle CTest gate,
-then builds the MSI and verifies every ZIP entry against the same bundle.
-It refuses a dirty/changing checkout, excluded GUI checks, bypassed bundle tests,
-existing version tags and existing output directories. It never closes OkuFlow.
+The x64 release bundle includes CUDA, TensorRT, native AMD HIP, DirectCompute,
+DirectML, Vulkan and CPU support. NVIDIA and AMD drivers come from the user's
+PC. Install the compiler SDKs on the Windows build PC even when it has no GPU.
+The bundle selects the full CUDA architecture list and all 17 HIP targets.
+
+Prepare the [Windows AMD tools and weights](uct_amd.md#build) once alongside
+the [existing OCR inputs](uct_distribution.md). These commands assume the
+primary checkout, the x64 VC++ runtime, Python 3.11 with NumPy, ONNX and
+zstandard, and the six original graphs prepared by
+`scripts/prepare_uct_runtime.ps1`. Use a new LLVM directory for first setup.
 
 ```powershell
-pwsh -NoProfile -File scripts/publish_windows_release.ps1 -Version 0.2.5 `
-  -NotesFile C:\release-notes\0.2.5.md -AllowUnsignedPreview `
-  -PreviousInstallerPath C:\release-fixtures\OkuFlow-0.2.4-x64.msi -Publish
+python -B tools/amd/windows_llvm.py --root .work/sdk/llvm-21
+python -B tools/amd/prepare.py --models $env:OKUFLOW_UCT_PAYLOAD_RUNTIME
+$env:CMAKE_ARGS = '-DOKUFLOW_CONTROL_CATALOG_EDITION=v1 -DOKUFLOW_MCP_DEPLOYED_IMAGE_POLICY=ON'
+$env:OKUFLOW_TEST_ORIGINAL_RECORDING_NATIVE = '1'
+scripts\build_release_bundle.bat --compile-only
 ```
+
+Compilation alone stops before testing, staging or publishing. The full command
+builds the shipping, CPU and CUDA presets, tests the release bundle and checks
+the MSI and each ZIP entry. It requires an interactive Windows session for
+the native tests and Windows Sandbox for installer acceptance. Specify the
+matching filtered public commit. Keep notes, previous installers and private
+records outside the tracked tree.
+
+```powershell
+$release = @{
+    Version = '0.4.5'
+    NotesFile = 'C:\release-notes\0.4.5.md'
+    PreviousInstallerPath = 'C:\release-fixtures\OkuFlow-0.4.4-x64.msi'
+    PublicSourceCommit = $publicCommit
+    AllowUnsignedPreview = $true
+}
+./scripts/publish_windows_release.ps1 @release -Publish
+```
+
+The same command works on NVIDIA, AMD and Windows machines without a
+physical GPU, including a first build. Install all the SDKs and payloads
+listed above. The build compiles CUDA kernels for the configured targets
+and generates Radeon code objects offline. No previous GPU run is required.
+
+The `windows-release` profile runs the full test inventory. Required native
+GUI, CPU, CUDA architecture and AMD model and code object tests must pass.
+Only named hardware fixtures reporting CTest skip code 77 can be marked
+unavailable. The test ledger keeps the original skips and the release notes
+list the affected checks. Failures, missing tests and skipped required Qt
+rows still block release. Run `windows-cuda` separately for strict NVIDIA
+hardware verification.
+
+**Publish from another computer.** Use `-PrepareDraft` in place of `-Publish`
+to leave a verified GitHub draft. On any PC with Git, PowerShell 7 and the
+authenticated GitHub CLI, run the exact command printed by the build.
+
+```powershell
+pwsh -NoProfile -File scripts/publish_github_draft.ps1 -Version 0.4.5 `
+    -ApprovalSha256 $approvalFromBuild
+```
+
+The first computer downloads and rehashes the three draft files. The second
+checks the draft ID, unused tag, public commit, title, notes, asset IDs, sizes
+and GitHub digests before it publishes that draft as latest. The approval hash
+binds the verified draft and stays outside the public downloads.
 
 The release environment needs three settings that the script does not supply.
 `CMAKE_ARGS` must select the accepted bridge configuration,
 `-DOKUFLOW_CONTROL_CATALOG_EDITION=v1 -DOKUFLOW_MCP_DEPLOYED_IMAGE_POLICY=ON`;
 otherwise the bundle's cache gate refuses after the whole matrix has run.
 `OKUFLOW_TEST_ORIGINAL_RECORDING_NATIVE=1` lets `recording_manager` run its
-native codec row, which the `windows-cuda` capability profile needs strictly
+native codec row, which the `windows-release` capability profile needs strictly
 `Passed`. The OCR payload and adb roots come from `OKUFLOW_UCT_PAYLOAD_RUNTIME`,
 `OKUFLOW_UCT_PAYLOAD_SDK`, `OKUFLOW_UCT_PAYLOAD_CUDA` and
 `OKUFLOW_PLATFORM_TOOLS_DIR`. An elevated window in the foreground (for example
@@ -296,17 +347,16 @@ fingerprint.
 `-Publish` also requires the tracked disposable Windows VM installer acceptance.
 The command uploads MSI, ZIP and checksums to a draft, downloads and rehashes all
 three, then publishes it as latest. Failed uploads/verification leave a draft;
-inspect it before retrying rather than replacing versioned bytes. Omitting
-`-Publish` prepares local artifacts only. Unsigned publication is explicitly
+inspect it before retrying rather than replacing versioned bytes. Omitting both
+`-Publish` and `-PrepareDraft` prepares local artifacts only. Unsigned publication is explicitly
 labelled an unsigned preview; without that switch a trusted signing identity is
 required. Private logs and receipts stay in the checkout's ignored
 `.build\release-runs`. No winget PR or Store
 submission is made.
 
-The routine GitHub CPU/GUI workflow still does not build shipping downloads:
-its hosted VM has no NVIDIA hardware for the CUDA shipping gate. This command
-automates release work without installing a runner on the owner's PC or treating
-hosted CPU tests as hardware acceptance. Native tests need an explicitly free
+The routine GitHub CPU/GUI workflow lacks the full SDK and payload setup
+and disposable installer environment used for shipping downloads.
+Native tests need an explicitly free
 desktop for that run; background operation does not waive that requirement.
 
 First run `scripts/agent_build.bat` and `scripts/build_release_bundle.bat`.

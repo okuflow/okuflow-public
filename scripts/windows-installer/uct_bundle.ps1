@@ -236,7 +236,8 @@ function Get-OkuFlowUctBundleMetadata([string]$BundleRoot, [string]$RepositoryRo
             inventoryFileCount=$stagedRecords.Count;totalBytes=$total;packages=@($catalog.packages);
             precision=[ordered]@{gpuPreference='BF16';gpuFallback='same-tier FP32';cpu='FP32';
                 modelTiers=@($catalog.modelTiers);optionalModelTiers=@('tiny','small');roles=@('detector','recognizer');
-                arithmetic='Mixed BF16/FP16/FP32 with FLOAT I/O';accuracyGate=$false};
+                amdHip=@{packedWeights=@($bf16.amd | ForEach-Object { $_.file.path });preparation='tools/amd/prepare.py'};
+                arithmetic='Mixed BF16/FP16/FP32 with FLOAT I/O and selected INT8 HIP projections';accuracyGate=$false};
             acceptance='Byte inventory and provenance only; no runtime, GPU, model-quality or installer acceptance.'};
         Packages=$spdxPackages;Files=$spdxFiles;Relationships=$relationships;Licenses=$licenses;Inventory=$allFiles
     }

@@ -54,6 +54,17 @@ struct PaddleToken
     int id{}, first{}, last{};
     float confidence{};
 };
+// The best class of one CTC time step, and its probability.
+struct PaddleStep
+{
+    int id{};
+    float confidence{};
+};
+struct PaddleBestSteps
+{
+    int rows{}, steps{}, classes{};
+    std::vector<PaddleStep> best; // rows x steps
+};
 RecognizedLine PaddleDecodeTokens(std::span<const PaddleToken> tokens, int steps,
                                   const PaddleQuad &quad, const QStringList &dictionary);
 // Optional off-UI diagnostic receipt for an exact TensorRT State closure.
@@ -95,6 +106,14 @@ class PaddleInferenceSession
   public:
     virtual ~PaddleInferenceSession() = default;
     virtual PaddleTensor Run(std::span<const float> data, std::span<const std::int64_t> shape) = 0;
+    // A recognizer can read several rows per call and return only the best
+    // class of each step. Zero means that it supports Run alone. One step
+    // covers eight input columns at every width, as on the 1024 canvas.
+    virtual int RowCapacity() const { return 0; }
+    // Canvas width for a row with this many columns of text, 1024 at most.
+    virtual int RowWidth(int validWidth) const { Q_UNUSED(validWidth); return 1024; }
+    // Normalized rows x 3 x 48 x width pixels, zero to the right of each text.
+    virtual PaddleBestSteps ReadRows(std::span<const float> pixels, int rows, int width);
 };
 std::unique_ptr<PaddleInferenceSession> OpenPaddleCpuSession(const QString &runtime,
                                                        const QByteArray &model);
@@ -141,12 +160,20 @@ std::vector<float> PaddleRectify(const QImage &image, const PaddleQuad &quad, in
                                  int validWidth);
 RecognizedLine PaddleDecode(std::span<const float> probabilities, int steps, int classes,
                             const PaddleQuad &quad, const QStringList &dictionary);
+RecognizedLine PaddleDecodeBest(std::span<const PaddleStep> best, const PaddleQuad &quad,
+                                const QStringList &dictionary);
+// Reads the lines of one crop with a session that has a row capacity, widest
+// rows first, and hands them over in their detected order. False means that
+// the job was cancelled; then no line was handed over.
+bool PaddleReadRows(PaddleInferenceSession &recognizer, const QImage &crop, const QVector<PaddleQuad> &quads,
+                    const QStringList &dictionary, const std::atomic<bool> &cancelled,
+                    const std::function<void(RecognizedLine)> &append);
 std::unique_ptr<Recognizer> CreatePaddleCpuRecognizer(const QString &root = {},
                                                     ModelTier detector = ModelTier::Medium,
                                                     ModelTier recognizer = ModelTier::Medium);
 std::unique_ptr<Recognizer> CreateWindowsRecognizer();
 
-// Chooses TensorRT, DirectML, Vulkan, Paddle CPU, then Windows OCR. A failed backend is retired
+// Chooses TensorRT, AMD (opt-in build), DirectML, Vulkan, Paddle CPU, then Windows OCR. A failed backend is retired
 // for this recognizer's lifetime; cancellation never triggers fallback/retry.
 // An injected bridge serves complete jobs while a preferred backend prepares;
 // default production uses Windows OCR, deferring costly Paddle CPU startup.

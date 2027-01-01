@@ -396,6 +396,10 @@
             <translation>눈부심 억제</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>향상된 확대</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

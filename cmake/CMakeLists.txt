@@ -62,7 +62,8 @@ else()
 endif()
 
 file(GLOB_RECURSE OKUFLOW_CPP_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/*.cpp)
-list(FILTER OKUFLOW_CPP_SOURCES EXCLUDE REGEX "/src/processing/|/src/common/uct_(vulkan|directml)\\.cpp$")
+list(FILTER OKUFLOW_CPP_SOURCES EXCLUDE REGEX "/src/processing/|/src/common/uct_(vulkan|directml|amd|onnx_edit)\\.cpp$")
+list(FILTER OKUFLOW_CPP_SOURCES EXCLUDE REGEX "/src/amd/")
 list(FILTER OKUFLOW_CPP_SOURCES EXCLUDE REGEX "/src/launcher/")
 list(FILTER OKUFLOW_CPP_SOURCES EXCLUDE REGEX "/src/mcp/")
 if (OKUFLOW_ENABLE_CUDA)
@@ -233,7 +234,7 @@ if (WIN32)
 
     if (OKUFLOW_ENABLE_CUDA)
         find_package(CUDAToolkit REQUIRED)
-        target_link_libraries(oku_flow PRIVATE CUDA::cudart_static CUDA::cuda_driver)
+        target_link_libraries(oku_flow PRIVATE CUDA::cudart_static)
     endif()
 
     target_link_libraries(oku_flow PRIVATE

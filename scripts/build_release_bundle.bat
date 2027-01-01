@@ -23,13 +23,15 @@ if /I not "%GENERATOR%"=="Ninja" (
     goto :fail
 )
 set "BUNDLE_CHECK_TOOLCHAIN="
+set "BUNDLE_COMPILE_ONLY="
 if /I "%~1"=="--check-toolchain" set "BUNDLE_CHECK_TOOLCHAIN=1"
-if not "%~1"=="" if not defined BUNDLE_CHECK_TOOLCHAIN (
-    echo ERROR: Supported option: --check-toolchain
+if /I "%~1"=="--compile-only" set "BUNDLE_COMPILE_ONLY=1"
+if not "%~1"=="" if not defined BUNDLE_CHECK_TOOLCHAIN if not defined BUNDLE_COMPILE_ONLY (
+    echo ERROR: Supported options: --check-toolchain or --compile-only
     goto :fail
 )
 if not "%~2"=="" (
-    echo ERROR: --check-toolchain takes no additional arguments.
+    echo ERROR: Expected at most one option.
     goto :fail
 )
 
@@ -76,7 +78,7 @@ if not exist "%BUNDLE_UCT_TENSORRT%\include\NvInfer.h" if defined TENSORRT_ROOT 
 if defined OKUFLOW_UCT_PAYLOAD_TENSORRT set "BUNDLE_UCT_TENSORRT=%OKUFLOW_UCT_PAYLOAD_TENSORRT%"
 set "BUNDLE_UCT_MODELS=%OKUFLOW_UCT_PAYLOAD_MODELS%"
 set "BUNDLE_UCT_CUDA=%OKUFLOW_UCT_PAYLOAD_CUDA%"
-rem Medium FP32-only payload needs no converted-model source root.
+rem The packed HIP weights and original Medium graphs share the runtime root.
 pwsh.exe -NoProfile -File "%ROOT_DIR%\scripts\windows-installer\uct_bundle.ps1" -Action Preflight ^
     -OcrRuntimePath "%BUNDLE_UCT_RUNTIME%" -OcrSdkPath "%BUNDLE_UCT_SDK%" ^
     -OcrTensorRtPath "%BUNDLE_UCT_TENSORRT%" -OcrModelsPath "%BUNDLE_UCT_MODELS%" -OcrCudaPath "%BUNDLE_UCT_CUDA%"
@@ -88,13 +90,15 @@ echo ===== CONFIGURE TESTED RELEASE =====
 cmake -S "%ROOT_DIR%" -B "%BUILD_DIR%" -G "%GENERATOR%" ^
     "-DCMAKE_PREFIX_PATH:PATH=%QT_PREFIX%" ^
     "-DQt6_DIR:PATH=%QT_PREFIX%\lib\cmake\Qt6" ^
-    -DOKUFLOW_ENABLE_CUDA=%OKUFLOW_ENABLE_CUDA% ^
-    -DOKUFLOW_ENABLE_TEXT_SR=%OKUFLOW_ENABLE_TEXT_SR% ^
     %CMAKE_EXTRA_ARGS% ^
     -DCMAKE_BUILD_TYPE=Release ^
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ^
     -DOKUFLOW_ENABLE_TESTS=ON ^
     -DOKUFLOW_ENABLE_CUDA=%OKUFLOW_ENABLE_CUDA% ^
+    -DOKUFLOW_CUDA_ARCH_PROFILE:STRING=release ^
+    -DOKUFLOW_ENABLE_TEXT_SR:BOOL=%OKUFLOW_ENABLE_TEXT_SR% ^
+    -DOKUFLOW_ENABLE_AMD:BOOL=ON ^
+    "-DOKUFLOW_AMD_TARGETS:STRING=" ^
     -DOKUFLOW_UCT_REQUIRE_PADDLE_CPU=ON ^
     -DOKUFLOW_REQUIRE_PORTABLE_GPU=ON ^
     -DOKUFLOW_UCT_REQUIRE_TENSORRT=%OKUFLOW_ENABLE_CUDA% ^
@@ -119,7 +123,7 @@ if errorlevel 1 goto :fail
 del /q "%BUNDLE_FACTS_ENV%"
 set "BUNDLE_FACTS_ENV="
 set "CAPABILITY_PROFILE=windows-cpu"
-if /I "%BUNDLE_EFFECTIVE_CUDA%"=="ON" set "CAPABILITY_PROFILE=windows-cuda"
+if /I "%BUNDLE_EFFECTIVE_CUDA%"=="ON" set "CAPABILITY_PROFILE=windows-release"
 
 rem Effective configured facts choose the CUDA root unless an explicit physical
 rem pointer is supplied. An override must retain the same exact toolkit license.
@@ -127,6 +131,13 @@ if not defined BUNDLE_UCT_CUDA if defined BUNDLE_CUDA_LICENSE_PATH for %%I in ("
 pwsh.exe -NoProfile -File "%ROOT_DIR%\scripts\windows-installer\uct_bundle.ps1" -Action Cuda ^
     -OcrCudaPath "%BUNDLE_UCT_CUDA%" -ConfiguredCudaLicense "%BUNDLE_CUDA_LICENSE_PATH%"
 if errorlevel 1 goto :fail
+
+if defined BUNDLE_COMPILE_ONLY (
+    echo Compilation complete. No hardware tests, staging or publication were performed.
+    popd
+    endlocal
+    exit /b 0
+)
 
 if "%OKUFLOW_SKIP_BUNDLE_TESTS%"=="1" (
     echo.

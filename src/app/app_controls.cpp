@@ -955,6 +955,7 @@ void OkuFlowApp::OnTemporalSmoothStrengthChanged(int value) {
 }
 void OkuFlowApp::OnStabilizationToggled(bool checked) {
     stabilizationEnabled_ = checked;
+    (MediaViewSelected() ? portableMedia_ : portableCamera_).ClearCorrections();
     if (!checked) {
         bumpHoldEnabled_ = false;
         if (mainWindow_ && mainWindow_->bumpHoldCheckbox()) {
@@ -981,6 +982,7 @@ void OkuFlowApp::OnBumpHoldToggled(bool checked) {
 }
 void OkuFlowApp::OnKeystoneToggled(bool checked) {
     keystoneEnabled_ = checked;
+    (MediaViewSelected() ? portableMedia_ : portableCamera_).ClearCorrections();
     UpdateControlEnabledStates();
     if (!MediaViewSelected()) ++uctWarpRevision_;
     if (!MediaViewSelected() && cudaSurface_) {
@@ -1108,61 +1110,83 @@ bool OkuFlowApp::SetUserDataRoot(const QString& path, QString* error) {
     return true;
 }
 
+processing::PortablePipeline* OkuFlowApp::PortableCorrectionPipeline() {
+    if (MediaViewSelected())
+        return !SelectedMediaGpuProcessingAvailable() && !mediaHoldBakedScene_ &&
+               !portableMediaName_.isEmpty() ? &portableMedia_ : nullptr;
+    return cameraActive_ && !usingCudaLastFrame_ && !debugViewEnabled_ &&
+           !portableCameraName_.isEmpty() ? &portableCamera_ : nullptr;
+}
+
+KeystoneTrackingState OkuFlowApp::CurrentCorrection() const {
+    if (MediaViewSelected()) {
+        if (!SelectedMediaGpuProcessingAvailable()) return portableMedia_.Tracking();
+        return mediaGpuScene_ ? mediaGpuScene_->GetKeystoneTrackingState() : KeystoneTrackingState{};
+    }
+    if (!usingCudaLastFrame_) return portableCamera_.Tracking();
+    return cudaSurface_ ? cudaSurface_->GetKeystoneTrackingState() : KeystoneTrackingState{};
+}
+
+bool OkuFlowApp::PauseCorrection(bool paused) {
+    if (auto* pipeline = PortableCorrectionPipeline()) {
+        pipeline->PauseTracking(paused);
+        pipelineOrchestrator_->MarkViewportDirty();
+    } else if (MediaViewSelected()) {
+        if (!SelectedMediaGpuProcessingAvailable() || !mediaGpuScene_ || !mediaGpuScene_->SceneReady()) return false;
+        mediaGpuScene_->SetKeystoneTrackingPaused(paused);
+    } else {
+        if (!cudaSurface_) return false;
+        cudaSurface_->SetKeystoneTrackingPaused(paused);
+    }
+    UpdateKeystoneTrackingUi();
+    return true;
+}
+
 void OkuFlowApp::OnKeystoneStepBack() {
     const bool media = MediaViewSelected();
-    if (!keystoneEnabled_ || (media ? !SelectedMediaGpuProcessingAvailable() || !mediaGpuScene_ : !cudaSurface_)) {
-        return;
-    }
-    if (media ? mediaGpuScene_->StepKeystoneCorrection(-1) : cudaSurface_->StepKeystoneCorrection(-1)) {
+    auto* portable = PortableCorrectionPipeline();
+    if (!keystoneEnabled_) return;
+    if (portable ? portable->StepCorrection(-1) :
+        media ? SelectedMediaGpuProcessingAvailable() && mediaGpuScene_ && mediaGpuScene_->StepKeystoneCorrection(-1)
+              : cudaSurface_ && cudaSurface_->StepKeystoneCorrection(-1)) {
         ++uctWarpRevision_;
-        if (!media) cudaSurface_->ResetTextClarityHistory();
-        else ++mediaSceneAppearanceRevision_; // admit the exact still again
+        if (media) ++mediaSceneAppearanceRevision_;
+        else if (!portable) cudaSurface_->ResetTextClarityHistory();
         pipelineOrchestrator_->MarkViewportDirty();
         ShowStatusMessage(QStringLiteral("Screen correction moved back and tracking stopped."), 3500);
     }
     UpdateKeystoneTrackingUi();
 }
 void OkuFlowApp::OnKeystonePauseResume() {
-    const bool media = MediaViewSelected();
-    if (!keystoneEnabled_ || (media ? !SelectedMediaGpuProcessingAvailable() || !mediaGpuScene_ || !mediaGpuScene_->SceneReady() : !cudaSurface_)) {
-        return;
-    }
-    const bool pause = !(media ? mediaGpuScene_->GetKeystoneTrackingState().paused : cudaSurface_->GetKeystoneTrackingState().paused);
-    if (media) mediaGpuScene_->SetKeystoneTrackingPaused(pause);
-    else cudaSurface_->SetKeystoneTrackingPaused(pause);
+    const bool pause = !CurrentCorrection().paused;
+    if (!keystoneEnabled_ || !PauseCorrection(pause)) return;
     ShowStatusMessage(pause ? QStringLiteral("Automatic screen correction stopped.")
-                            : QStringLiteral("Automatic screen correction continuing."),
-                      3500);
-    UpdateKeystoneTrackingUi();
+                            : QStringLiteral("Automatic screen correction continuing."), 3500);
 }
 void OkuFlowApp::OnKeystoneStepForward() {
     const bool media = MediaViewSelected();
-    if (!keystoneEnabled_ || (media ? !SelectedMediaGpuProcessingAvailable() || !mediaGpuScene_ : !cudaSurface_)) {
-        return;
-    }
-    if (media ? mediaGpuScene_->StepKeystoneCorrection(1) : cudaSurface_->StepKeystoneCorrection(1)) {
+    auto* portable = PortableCorrectionPipeline();
+    if (!keystoneEnabled_) return;
+    if (portable ? portable->StepCorrection(1) :
+        media ? SelectedMediaGpuProcessingAvailable() && mediaGpuScene_ && mediaGpuScene_->StepKeystoneCorrection(1)
+              : cudaSurface_ && cudaSurface_->StepKeystoneCorrection(1)) {
         ++uctWarpRevision_;
-        if (!media) cudaSurface_->ResetTextClarityHistory();
-        else ++mediaSceneAppearanceRevision_; // admit the exact still again
+        if (media) ++mediaSceneAppearanceRevision_;
+        else if (!portable) cudaSurface_->ResetTextClarityHistory();
         pipelineOrchestrator_->MarkViewportDirty();
-        const bool pending = media ? mediaGpuScene_->GetKeystoneTrackingState().stepPending : cudaSurface_->GetKeystoneTrackingState().stepPending;
-        ShowStatusMessage(pending ? QStringLiteral("Finding one new screen correction...")
-                                  : QStringLiteral("Using the next screen correction."),
-                          3500);
+        ShowStatusMessage(CurrentCorrection().stepPending ? QStringLiteral("Finding one new screen correction...")
+                                  : QStringLiteral("Using the next screen correction."), 3500);
     }
     UpdateKeystoneTrackingUi();
 }
 void OkuFlowApp::UpdateKeystoneTrackingUi() {
-    if (!mainWindow_) {
-        return;
-    }
+    if (!mainWindow_) return;
     const bool media = MediaViewSelected();
-    const bool available = media ? SelectedMediaGpuProcessingAvailable() && mediaGpuScene_ && mediaGpuScene_->SceneReady()
-                                : cameraActive_ && cudaSurface_ && cudaSurface_->IsValid() && cudaPipelineAvailable_;
-    const KeystoneTrackingState state = media
-        ? (mediaGpuScene_ ? mediaGpuScene_->GetKeystoneTrackingState() : KeystoneTrackingState{})
-        : (cudaSurface_ ? cudaSurface_->GetKeystoneTrackingState() : KeystoneTrackingState{});
-    mainWindow_->setKeystoneTrackingControls(keystoneEnabled_ && (!media || SelectedMediaGpuProcessingAvailable()), available,
+    const bool available = PortableCorrectionPipeline() || (media
+        ? SelectedMediaGpuProcessingAvailable() && mediaGpuScene_ && mediaGpuScene_->SceneReady()
+        : cameraActive_ && cudaSurface_ && cudaSurface_->IsValid() && cudaPipelineAvailable_);
+    const auto state = CurrentCorrection();
+    mainWindow_->setKeystoneTrackingControls(keystoneEnabled_ && (!media || !mediaHoldBakedScene_), available,
                                              state.paused, state.canStepBack,
                                              state.canStepForward, state.stepPending,
                                              state.position, state.count);
@@ -1211,7 +1235,6 @@ void OkuFlowApp::OnTextClarityControlsChanged() {
     glareSuppressionEnabled_ = uiState_->glareSuppressionCheckbox_ && uiState_->glareSuppressionCheckbox_->isChecked();
     glareSuppressionStrength_ = uiState_->glareSuppressionStrengthSlider_
                                     ? std::clamp(uiState_->glareSuppressionStrengthSlider_->value() / 100.0f, 0.0f, 1.0f) : 0.5f;
-#if OKUFLOW_ENABLE_TEXT_SR
     if (uiState_->mlTextSuperResolutionCheckbox_ && uiState_->mlTextSuperResolutionCheckbox_->isChecked()) {
         mlTextSuperResolutionUltra1440p_ =
             uiState_->mlTextSuperResolutionUltra1440pCheckbox_ &&
@@ -1273,9 +1296,6 @@ void OkuFlowApp::OnTextClarityControlsChanged() {
                                          ? std::clamp(uiState_->mlTextSuperResolutionStrengthSlider_->value() / 100.0f,
                                                       0.0f, 1.0f)
                                          : 0.65f;
-#else
-    mlTextSuperResolutionEnabled_ = false;
-#endif
     if (wasSuperResEnabled && !mlTextSuperResolutionEnabled_) {
         superResPerformanceOverride_ = false;
         if (mainWindow_) {
@@ -1307,6 +1327,12 @@ void OkuFlowApp::OnTextClarityControlsChanged() {
     SyncCurrentConfigToPersistence();
 }
 
+bool OkuFlowApp::PortableZoomView() const {
+    if (MediaViewSelected()) return !SelectedMediaGpuProcessingAvailable();
+    return !usingCudaLastFrame_ && (!portableCameraName_.isEmpty() ||
+        PreferredComputeBackend() != ComputeBackend::Nvidia || !OKUFLOW_ENABLE_CUDA);
+}
+
 void OkuFlowApp::UpdateControlEnabledStates() {
     if (!uiState_) return;
     const auto setEnabled = [](QWidget* widget, bool enabled) {
@@ -1316,8 +1342,10 @@ void OkuFlowApp::UpdateControlEnabledStates() {
     };
     const bool cameraView = !MediaViewSelected();
     const bool gpuView = cameraView || !mediaHoldBakedScene_;
-    const bool nvidiaView = cameraView ? PreferredComputeBackend() == ComputeBackend::Nvidia
-                                       : SelectedMediaGpuProcessingAvailable();
+    const bool portableZoom = PortableZoomView();
+    if (mainWindow_) mainWindow_->setPortableZoomControls(portableZoom);
+    const bool zoomAvailable = gpuView && (!cameraView || !debugViewEnabled_) &&
+        (portableZoom || (OKUFLOW_ENABLE_TEXT_SR && mainWindow_ && mainWindow_->isMaxineRuntimeInstalled()));
 
     setEnabled(uiState_->bwSlider_, blackWhiteEnabled_);
     setEnabled(uiState_->zoomSlider_, zoomEnabled_);
@@ -1353,9 +1381,7 @@ void OkuFlowApp::UpdateControlEnabledStates() {
     setEnabled(uiState_->glareSuppressionStrengthSlider_,
                gpuView && (glareSuppressionEnabled_ || autoTextClarityEnabled_));
 
-    const bool superResAvailable =
-        nvidiaView && mlTextSuperResolutionEnabled_ && mainWindow_ &&
-        mainWindow_->isMaxineRuntimeInstalled();
+    const bool superResAvailable = zoomAvailable && mlTextSuperResolutionEnabled_;
     setEnabled(uiState_->mlTextSuperResolutionStrengthSlider_,
                superResAvailable);
     setEnabled(uiState_->mlTextSuperResolutionPrefer2xCheckbox_,
@@ -1372,21 +1398,9 @@ void OkuFlowApp::UpdateControlEnabledStates() {
         uiState_->textPolarityCombo_, uiState_->strokeWeightSlider_, uiState_->smartSharpenCheckbox_,
         uiState_->claheCheckbox_, uiState_->twoColorTextCheckbox_, uiState_->textHysteresisCheckbox_,
         uiState_->selectiveSharpenCheckbox_, uiState_->focusDetectionCheckbox_, uiState_->glareSuppressionCheckbox_}) setEnabled(control, gpuView);
-    if (!cameraView && !nvidiaView) {
-        for (QWidget* control : std::initializer_list<QWidget*>{uiState_->temporalSmoothCheckbox_,
-                uiState_->temporalSmoothSlider_, uiState_->temporalSmoothValueLabel_,
-                uiState_->stabilizationCheckbox_, uiState_->textHysteresisCheckbox_,
-                uiState_->textHysteresisStrengthSlider_})
-            setEnabled(control, false);
-        if (mainWindow_) setEnabled(mainWindow_->bumpHoldCheckbox(), false);
-    }
     setEnabled(uiState_->debugButton_, cameraView);
     setEnabled(uiState_->vlmAssistCheckbox_, cameraView);
-#if OKUFLOW_ENABLE_TEXT_SR
-    setEnabled(uiState_->mlTextSuperResolutionCheckbox_, nvidiaView && mainWindow_ && mainWindow_->isMaxineRuntimeInstalled());
-#else
-    setEnabled(uiState_->mlTextSuperResolutionCheckbox_, false);
-#endif
+    setEnabled(uiState_->mlTextSuperResolutionCheckbox_, zoomAvailable);
     // Config sync owns preset matching and section badges. Transient controls
     // such as Extra Stable do not affect saved profiles.
 }

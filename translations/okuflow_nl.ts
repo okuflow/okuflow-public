@@ -396,6 +396,10 @@
             <translation>Onderdruk verblinding</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Verbeterde zoom</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

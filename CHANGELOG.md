@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+- Ultra Clear Text with DirectML is faster. The graphics card now picks the
+  best letter itself, calculates with FP16 and reads short lines on a narrower
+  row. Preparing the picture for DirectML, Vulkan and CPU is faster, too.
+- The Windows bundle now includes native AMD HIP image effects and weights
+  for all nine Ultra Clear Text model pairs. Tiny and Small still need their
+  optional downloads. If HIP is unavailable, OkuFlow tries DirectCompute for
+  effects and DirectML for recognition.
+- The same Windows build can start without the NVIDIA driver. Release builders
+  can compile all GPU targets offline and publish a verified GitHub draft
+  from another computer.
+- Portable camera and video views gain Enhanced zoom, screen correction
+  history and stroke weight for selective sharpening. Video playback now
+  supports stabilization, bump hold, temporal smoothing and stable text edges.
+  Seeking or pausing clears motion history.
+
 ## [0.4.4] - 2026-12-25
 
 - Added DirectML and Vulkan recognition for Ultra Clear Text and DirectCompute,

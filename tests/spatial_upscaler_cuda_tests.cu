@@ -1,3 +1,4 @@
+#include "cuda_test_device.hpp"
 #include "okuflow/cuda/cuda_kernels.hpp"
 
 #include <cuda_runtime.h>
@@ -108,11 +109,7 @@ bool CheckConstant(const std::vector<uchar4>& pixels, uchar4 expected,
 
 int main()
 {
-    int deviceCount = 0;
-    if (cudaGetDeviceCount(&deviceCount) != cudaSuccess || deviceCount == 0) {
-        std::cout << "No CUDA device; spatial upscaler CUDA test skipped.\n";
-        return 77;
-    }
+    if (const int result = CheckCudaTestDevice()) return result;
 
     constexpr int sourceWidth = 32;
     constexpr int sourceHeight = 24;

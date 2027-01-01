@@ -12,6 +12,7 @@
 // Exit code 77 is reserved for missing hardware prerequisites only (no CUDA
 // device, no adapter matching the CUDA LUID, non-NVIDIA/software adapter).
 // Once CUDA hardware is present, every failure is a real failure.
+#include "cuda_test_device.hpp"
 #include "okuflow/app/media_gpu_scene.hpp"
 #include "okuflow/common/uct_device_image.hpp"
 #include "okuflow/cuda/cuda_kernels.hpp"
@@ -143,7 +144,6 @@ class Harness {
 public:
     Harness()
     {
-        Require(cuInit(0) == CUDA_SUCCESS, "CUDA driver initialization failed");
         ComPtr<IDXGIFactory4> factory;
         Hr(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "DXGI factory creation failed");
 
@@ -153,12 +153,12 @@ public:
         Cuda(cudaGetDeviceCount(&deviceCount), "CUDA device enumeration failed");
         ComPtr<IDXGIAdapter1> adapter;
         for (int ordinal = 0; ordinal < deviceCount && !adapter; ++ordinal) {
-            CUdevice device{};
-            if (cuDeviceGet(&device, ordinal) != CUDA_SUCCESS) continue;
+            cudaDeviceProp device{};
+            Cuda(cudaGetDeviceProperties(&device, ordinal), "CUDA device properties unavailable");
+            if (!device.luidDeviceNodeMask) continue;
             LUID luid{};
-            unsigned int nodeMask{};
-            if (cuDeviceGetLuid(reinterpret_cast<char*>(&luid), &nodeMask, device) != CUDA_SUCCESS)
-                continue;
+            static_assert(sizeof(device.luid) == sizeof(luid));
+            std::memcpy(&luid, device.luid, sizeof(luid));
             ComPtr<IDXGIAdapter1> candidate;
             if (FAILED(factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&candidate)))) continue;
             DXGI_ADAPTER_DESC1 desc{};
@@ -1719,11 +1719,7 @@ int main(int argc, char** argv)
 {
     QCoreApplication application(argc, argv);
     try {
-        int devices = 0;
-        const auto availability = cudaGetDeviceCount(&devices);
-        if (availability == cudaErrorNoDevice || (availability == cudaSuccess && devices == 0))
-            return 77;
-        Cuda(availability, "CUDA availability probe failed");
+        if (const int result = CheckCudaTestDevice()) return result;
 
 #ifdef OKUFLOW_MAXINE_FAKE_IMAGE
         // Pin the private fake runtime so no installed SDK can be probed.

@@ -50,7 +50,8 @@ inline PresentedOriginalCache::ViewRecipe SceneViewRecipe(const ProcessingSettin
             !settings.enableBumpHold && !settings.enableKeystone && !settings.enableAutoContrast &&
             !text.background && !text.adaptive && !text.smartSharpen &&
             !text.clahe && !text.twoColor && !text.hysteresis &&
-            !text.selectiveSharpen && !text.glare,
+            !text.selectiveSharpen && !text.glare && !text.focus &&
+            !(settings.enableMlSuperRes && (settings.mlSuperResUltra1440p || settings.zoomAmount >= 1.33f)),
         settings.enableBlackWhite,
         settings.enableBlackWhite ? settings.blackWhiteThreshold : 0.5f,
         static_cast<int>(settings.displayColorTransform),

@@ -9,6 +9,8 @@ namespace okuflow::processing {
 
 // One packed BGRA image in and out per pass. The kernel implementation owns
 // the parameter layout. Executors only move it and dispatch the shared shader.
+// Carry the pre-grading text mask in alpha until the worker saves history.
+inline constexpr std::uint32_t kPreserveMask = 0x80000000u;
 struct Pass {
     std::array<std::uint32_t, 384> words{};
 };
@@ -22,6 +24,7 @@ public:
                      std::span<std::uint8_t> output) = 0;
 };
 
+std::unique_ptr<Compute> CreateAmdCompute();
 std::unique_ptr<Compute> CreateDirectXCompute();
 std::unique_ptr<Compute> CreateVulkanCompute();
 std::unique_ptr<Compute> CreateCpuCompute();

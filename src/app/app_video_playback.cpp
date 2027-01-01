@@ -452,6 +452,10 @@ void OkuFlowApp::InvalidateMediaSelection(bool preservePendingReadback)
     portableMediaPending_.reset();
     portableMediaReady_.reset();
     portableMediaName_.clear();
+    portableMediaZoom_.reset();
+    portablePresentedZoom_.reset();
+    portableMediaHeld_ = portablePresentedHeld_ = false;
+    portableMediaComposite_ = portablePresentedComposite_ = false;
     mediaSceneCacheValid_ = false;
     mediaScenePixels_.reset();
     mediaAnalysisPixels_.reset();
@@ -1028,7 +1032,8 @@ bool OkuFlowApp::PresentMediaView()
         (frame.gpu || SelectedMediaGpuProcessingAvailable())
         ? PresentSelectedMediaGpuFrame(frame,doc.neighbor.get(),MediaPlaybackPlaying()):
         frame.bgra && PresentSelectedMediaPixels(frame.bgra->data(), frame.width, frame.height,
-            frame.strideBytes, mediaDocumentEpoch_, frame.sampleId, doc.neighbor.get(), frame.pts100ns,
+            frame.strideBytes, mediaDocumentEpoch_, frame.sampleId, frame.requestGeneration, frame.archiveGeneration,
+            doc.neighbor.get(), frame.pts100ns,
             MediaPlaybackPlaying(), SelectedMediaCorroborationPolicy(frame));
     if (presented) {
         doc.presented = doc.frame;

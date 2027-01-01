@@ -16,7 +16,7 @@ param(
     [switch]$ExcludeGui,
     [ValidateSet('Auto', 'Private', 'Interactive')]
     [string]$GuiDesktopMode = $(if ($env:OKUFLOW_GUI_DESKTOP_MODE) { $env:OKUFLOW_GUI_DESKTOP_MODE } else { 'Auto' }),
-    [ValidateSet('development', 'windows-cpu', 'windows-cuda', 'windows-cuda-kernels')]
+    [ValidateSet('development', 'windows-cpu', 'windows-cuda', 'windows-release', 'windows-cuda-kernels')]
     [string]$CapabilityProfile = 'development',
     [switch]$List
 )
@@ -42,9 +42,12 @@ function Get-Labels($Case) {
 }
 
 function Get-CapabilityRequirements([string]$Profile) {
-    $cuda = @('yuv_color_conversion_cuda', 'text_clarity_sauvola_cuda',
+    $kernels = @('yuv_color_conversion_cuda', 'text_clarity_sauvola_cuda',
         'stabilization_similarity_cuda', 'spatial_upscaler_reference_cuda',
-        'stabilization_replay_regression', 'cuda_architecture_coverage')
+        'stabilization_replay_regression')
+    $cuda = $kernels + 'cuda_architecture_coverage'
+    $deviceTests = $kernels + @('media_writer_gpu_codecs', 'maxine_lifecycle_cuda',
+        'maxine_navigation_cuda', 'maxine_async_cuda')
     $base = @('shared_source_equivalence', 'settings_store_round_trip',
         'phone_camera_contract.shard_1', 'phone_camera_contract.shard_2',
         'phone_camera_contract.shard_3', 'phone_camera_contract.shard_4',
@@ -52,9 +55,15 @@ function Get-CapabilityRequirements([string]$Profile) {
         'windows_runtime_contract', 'recording_manager',
         'agent_control_contract', 'mcp_bridge_contract')
     switch ($Profile) {
+        'windows-release' {
+            $devices = $deviceTests + @('media_gpu_scene_cuda','portable_amd','portable_directcompute',
+                'portable_vulkan','uct_amd_hip_runtime')
+            $offline = @('cuda_architecture_coverage','uct_amd_verify-allocation-errors',
+                'uct_amd_verify-no-device','uct_amd_verify-objects','uct_amd_model_tool','portable_compute')
+            @{ tests = $base + $offline + $devices; labels = @('gui'); cuda = $true; deviceTests = $devices }
+        }
         'windows-cpu' { @{ tests = $base; labels = @('gui'); cuda = $false } }
-        'windows-cuda' { @{ tests = $base + $cuda + @('media_writer_gpu_codecs',
-            'maxine_lifecycle_cuda', 'maxine_navigation_cuda', 'maxine_async_cuda'); labels = @('gui'); cuda = $true } }
+        'windows-cuda' { @{ tests = $base + $deviceTests + 'cuda_architecture_coverage'; labels = @('gui'); cuda = $true } }
         'windows-cuda-kernels' { @{ tests = $cuda; labels = @(); cuda = $true } }
         default { @{ tests = @(); labels = @(); cuda = $null } }
     }
@@ -73,11 +82,13 @@ function Get-CapabilityVerdict($Requirements, $Inventory, $Records, [string[]]$S
         $state = if ($name -cnotin $Inventory.name -or $name -cnotin $SelectedNames -or !$record) { 'NotRun' }
             elseif ($record.status -ceq 'Passed') { 'Passed' }
             elseif ($record.status -ceq 'Failed') { 'Failed' }
-            else { 'Blocked' } # A CTest skip or skipped Qt row is not capability acceptance.
+            elseif ($record.status -ceq 'Skipped' -and $name -cin $Requirements['deviceTests'] -and
+                $record['deviceUnavailable'] -eq $true) { 'Unavailable' }
+            else { 'Blocked' }
         $rows += @{ name = $name; state = $state; sourceStatus = $(if ($record) { $record.status } else { 'Missing' }) }
     }
     $state = if (@($rows | Where-Object state -eq 'Failed').Count) { 'Failed' }
-        elseif (@($rows | Where-Object state -ne 'Passed').Count) { 'Blocked' }
+        elseif (@($rows | Where-Object state -NotIn @('Passed', 'Unavailable')).Count) { 'Blocked' }
         elseif (!$rows.Count) { 'NotApplicable' } else { 'Passed' }
     @{ state = $state; cases = $rows }
 }
@@ -174,7 +185,7 @@ function Get-RuntimeInputs([string]$Cache, [string]$CTest, [bool]$Gui) {
     }
     Get-ChildItem Env: | Where-Object {
         $_.Name -match '^(QT_|OKUFLOW_|CUDA_|NV_|PATH$|LANG$|LC_|PROCESSOR_ARCHITECTURE$)' -and
-        $_.Name -notin 'OKUFLOW_TEST_RESUME', 'OKUFLOW_AGENT_EXCLUDE_GUI', 'OKUFLOW_FULL_CUDA_SUITE', 'OKUFLOW_GUI_DESKTOP_MODE'
+        $_.Name -notin 'OKUFLOW_TEST_RESUME', 'OKUFLOW_AGENT_EXCLUDE_GUI', 'OKUFLOW_FULL_CUDA_SUITE', 'OKUFLOW_GUI_DESKTOP_MODE', 'OKUFLOW_RELEASE_TEST_REPORT'
     } | Sort-Object Name | ForEach-Object { $parts["env:$($_.Name)"] = Get-Digest $_.Value }
     $desktop = [ordered]@{}
     if ($Gui) {
@@ -234,6 +245,12 @@ function Get-TestFingerprint($Case, $Runtime) {
     foreach ($key in $Runtime.shared.Keys) { $combined[$key] = $Runtime.shared[$key] }
     foreach ($key in $parts.Keys) { $combined[$key] = $parts[$key] }
     @{ digest = (Get-Digest ($combined | ConvertTo-Json -Depth 10 -Compress)); inputs = $parts; shared = $Runtime.sharedDigest }
+}
+
+function Test-DeviceUnavailable($Case) {
+    # Require an executed probe. Disabled executables, fixture failures and
+    # regex skips must never satisfy the release profile.
+    $Case.status -ceq 'notrun' -and $null -ne $Case.SelectSingleNode("skipped[@message='SKIP_RETURN_CODE=77']")
 }
 
 function Get-CaseResult($Case) {
@@ -530,6 +547,9 @@ try {
             if ($case.name -cnotin $cases.name -or !$seen.Add($case.name)) { throw "Unexpected CTest result: $($case.name)" }
             $result = $ledger.results[$case.name]
             $result.status = Get-CaseResult $case
+            if ($result.status -ceq 'Skipped') {
+                $result.deviceUnavailable = Test-DeviceUnavailable $case
+            }
             $result.seconds = [string]$case.time
             if ($result.status -eq 'Unfinished') {
                 $errors.Add("Incomplete CTest output for $($case.name); inspect $id-LastTest.log before accepting coverage.")
@@ -628,6 +648,11 @@ try {
     }
     if ($ExcludeGui) { Write-Host 'PARTIAL VALIDATION: GUI checks remain pending; not the full release gate.' }
     if ($unresolved.Count -or $errors.Count -or $capability.state -in 'Failed', 'Blocked') { exit 1 }
+    if ($CapabilityProfile -ceq 'windows-release' -and $env:OKUFLOW_RELEASE_TEST_REPORT) {
+        $report = $env:OKUFLOW_RELEASE_TEST_REPORT
+        if (Test-Path -LiteralPath $report) { throw 'Release test report must have a fresh path.' }
+        $capability | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $report -Encoding utf8NoBOM
+    }
     exit 0
 } catch {
     Write-Error $_ -ErrorAction Continue

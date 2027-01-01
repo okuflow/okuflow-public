@@ -6,6 +6,9 @@
 
 #include "okuflow/common/processing_settings.hpp"
 
+#include "okuflow/common/portable_pipeline.hpp"
+#include <chrono>
+#include <thread>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -284,6 +287,36 @@ void TestKeystone() {
         Require(GrayAt(viewer.shown, width, point[0], point[1]) > 180, "The slide must fill the frame corners");
     }
     Require(!viewer.geometry.Held(), "Keystone alone must not report a hold");
+
+    // A still image has no future camera frames to converge over. A pause
+    // or step must re-render the same sample with the selected corners.
+    using Pipeline = okuflow::processing::PortablePipeline;
+    Pipeline worker;
+    const auto show = [&] {
+        Image displayed;
+        const Pipeline::Key key{1,1,worker.Appearance(viewer.settings),width,height,0,1,0,0,true,false};
+        worker.Submit(key,viewer.settings,slide,[&](Pipeline::Result&& result) {
+            if (result.success) displayed = std::move(result.pixels);
+        });
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (worker.Busy() && std::chrono::steady_clock::now() < until) {
+            worker.Drain();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        Require(!displayed.empty(), "Missing correction result");
+        return displayed;
+    };
+    const auto corrected = show();
+    Require(corrected != slide && worker.Tracking().canStepBack, "Missing still correction");
+    worker.PauseTracking(true);
+    Require(worker.Tracking().paused && show() == corrected, "Pause changed correction");
+    Require(worker.StepCorrection(-1) && show() == slide, "Back did not restore plain view");
+    Require(!worker.StepCorrection(-1), "Back exceeded history");
+    Require(worker.StepCorrection(1) && show() == corrected, "Forward lost correction");
+    Require(worker.StepCorrection(1) && worker.Tracking().stepPending, "No one-shot detection");
+    Require(show() == corrected && !worker.Tracking().stepPending, "One-shot detection stayed pending");
+    worker.Reset();
+    Require(!worker.Tracking().count && !worker.Tracking().paused, "Reset retained old correction");
 
     // Scattered small lights contain no screen.
     Image lights = Gray(width, height, 20);

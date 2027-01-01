@@ -396,6 +396,10 @@
             <translation>抑制眩光</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>增强缩放</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

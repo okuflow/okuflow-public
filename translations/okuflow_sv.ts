@@ -396,6 +396,10 @@
             <translation>Dämpa bländning</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Förbättrad zoom</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

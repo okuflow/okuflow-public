@@ -46,17 +46,37 @@ QPointF At(const PaddleQuad &q, double x, double y)
     return q.points[0] * ((1 - x) * (1 - y)) + q.points[1] * (x * (1 - y)) + q.points[2] * (x * y) +
            q.points[3] * ((1 - x) * y);
 }
-float Sample(const QImage &image, float x, float y, int channel)
+// Bilinear value of the three color channels, in the order of the image bytes.
+class Sampler
 {
-    x = std::clamp(x, 0.f, image.width() - 1.f);
-    y = std::clamp(y, 0.f, image.height() - 1.f);
-    const int ix = static_cast<int>(x), iy = static_cast<int>(y),
-              jx = std::min(ix + 1, image.width() - 1), jy = std::min(iy + 1, image.height() - 1);
-    const auto a = image.constScanLine(iy), b = image.constScanLine(jy);
-    const float top = a[ix * 4 + channel] * (1 - (x - ix)) + a[jx * 4 + channel] * (x - ix);
-    const float bottom = b[ix * 4 + channel] * (1 - (x - ix)) + b[jx * 4 + channel] * (x - ix);
-    return top * (1 - (y - iy)) + bottom * (y - iy);
-}
+  public:
+    explicit Sampler(const QImage &image)
+        : bits_(image.constBits()), stride_(image.bytesPerLine()), right_(image.width() - 1), bottom_(image.height() - 1)
+    {
+    }
+    std::array<float, 3> operator()(float x, float y) const
+    {
+        x = std::clamp(x, 0.f, static_cast<float>(right_));
+        y = std::clamp(y, 0.f, static_cast<float>(bottom_));
+        const int ix = static_cast<int>(x), iy = static_cast<int>(y);
+        const auto *a = bits_ + iy * stride_, *b = bits_ + std::min(iy + 1, bottom_) * stride_;
+        const int left = ix * 4, right = std::min(ix + 1, right_) * 4;
+        const float fx = x - ix, gx = 1 - fx, fy = y - iy, gy = 1 - fy;
+        std::array<float, 3> result;
+        for (int channel = 0; channel < 3; ++channel)
+        {
+            const float top = a[left + channel] * gx + a[right + channel] * fx;
+            const float bottom = b[left + channel] * gx + b[right + channel] * fx;
+            result[static_cast<std::size_t>(channel)] = top * gy + bottom * fy;
+        }
+        return result;
+    }
+
+  private:
+    const uchar *bits_;
+    qsizetype stride_;
+    int right_, bottom_;
+};
 } // namespace
 
 QString DefaultPaddleRoot()
@@ -575,17 +595,63 @@ std::vector<float> PaddleNormalize(const QImage &image, QSize target, bool detec
     const std::size_t plane = static_cast<std::size_t>(target.width()) * target.height();
     std::vector<float> result(plane * 3);
     constexpr float mean[]{.485f, .456f, .406f}, deviation[]{.229f, .224f, .225f};
+    // The same terms, in the same order, as Sampler for each pixel. Columns are
+    // worked out once, and a source row is blended once for each row that uses it.
+    struct Column
+    {
+        int left, right;
+        float a, b;
+    };
+    std::vector<Column> columns(static_cast<std::size_t>(target.width()));
+    for (int x = 0; x < target.width(); ++x)
+    {
+        const float at = std::clamp((x + .5f) * source.width() / target.width() - .5f, 0.f, source.width() - 1.f);
+        const int left = static_cast<int>(at);
+        const float part = at - left;
+        columns[static_cast<std::size_t>(x)] = {left * 4, std::min(left + 1, source.width() - 1) * 4, 1 - part, part};
+    }
+    struct BlendedRow
+    {
+        int index{-1};
+        std::vector<float> values;
+    };
+    const std::size_t stride = columns.size() * 3;
+    BlendedRow upper{-1, std::vector<float>(stride)}, lower{-1, std::vector<float>(stride)};
+    const auto blend = [&](BlendedRow &row, int index) {
+        if (row.index == index)
+            return;
+        row.index = index;
+        const auto *line = source.constScanLine(index);
+        auto *out = row.values.data();
+        for (const auto &c : columns)
+        {
+            const auto *l = line + c.left, *r = line + c.right;
+            out[0] = l[0] * c.a + r[0] * c.b;
+            out[1] = l[1] * c.a + r[1] * c.b;
+            out[2] = l[2] * c.a + r[2] * c.b;
+            out += 3;
+        }
+    };
     for (int y = 0; y < target.height(); ++y)
     {
-        for (int x = 0; x < target.width(); ++x)
-            for (int channel = 0; channel < 3; ++channel)
+        const float at = std::clamp((y + .5f) * source.height() / target.height() - .5f, 0.f, source.height() - 1.f);
+        const int top = static_cast<int>(at), bottom = std::min(top + 1, source.height() - 1);
+        if (upper.index != top && lower.index == top)
+            std::swap(upper, lower);
+        blend(upper, top);
+        blend(lower, bottom);
+        const float below = at - top, above = 1 - below;
+        const float *a = upper.values.data(), *b = lower.values.data();
+        for (int channel = 0; channel < 3; ++channel) // vendor BGR, not RGB
+        {
+            float *out = result.data() + channel * plane + static_cast<std::size_t>(y) * target.width();
+            const float offset = detection ? mean[channel] : .5f;
+            for (int x = 0; x < target.width(); ++x)
             {
-                const float sx = (x + .5f) * source.width() / target.width() - .5f;
-                const float sy = (y + .5f) * source.height() / target.height() - .5f;
-                const float v = Sample(source, sx, sy, channel) / 255.0f; // vendor BGR, not RGB
-                result[channel * plane + static_cast<std::size_t>(y) * target.width() + x] =
-                    detection ? (v - mean[channel]) / deviation[channel] : (v - .5f) * 2;
+                const float v = (a[x * 3 + channel] * above + b[x * 3 + channel] * below) / 255.0f;
+                out[x] = detection ? (v - offset) / deviation[channel] : (v - offset) * 2;
             }
+        }
     }
     return result;
 }
@@ -727,6 +793,12 @@ std::vector<float> PaddleRectify(const QImage &image, const PaddleQuad &quad, in
     const auto source = image.convertToFormat(QImage::Format_ARGB32);
     std::vector<float> crop(static_cast<std::size_t>(width) * 48 * 3, 0.f);
     const int valid = std::min(width, validWidth);
+    const Sampler sample(source);
+    const auto write = [&](int x, int y, double px, double py) {
+        const auto color = sample(static_cast<float>(px) - .5f, static_cast<float>(py) - .5f);
+        for (int ch = 0; ch < 3; ++ch)
+            crop[ch * width * 48 + y * width + x] = (color[ch] / 255 - .5f) * 2;
+    };
     if (quad.ribbon.valid) {
         // Per-column centerline terms, evaluated once per crop with the same
         // double operation order as ribbon::Geometry::At.
@@ -747,10 +819,7 @@ std::vector<float> PaddleRectify(const QImage &image, const PaddleQuad &quad, in
                 const double cross = center[x] + side * half[x];
                 const double px = baseX[x] + g.vx * cross;
                 const double py = baseY[x] + g.vy * cross;
-                for (int ch = 0; ch < 3; ++ch)
-                    crop[ch * width * 48 + y * width + x] =
-                        (Sample(source, static_cast<float>(px) - .5f,
-                                static_cast<float>(py) - .5f, ch) / 255 - .5f) * 2;
+                write(x, y, px, py);
             }
         }
         return crop;
@@ -759,15 +828,7 @@ std::vector<float> PaddleRectify(const QImage &image, const PaddleQuad &quad, in
         for (int x = 0; x < valid; ++x)
         {
             const auto p = At(quad, (x + .5f) / valid, (y + .5f) / 48);
-            for (int ch = 0; ch < 3; ++ch)
-            {
-                crop[ch * width * 48 + y * width + x] =
-                    (Sample(source, static_cast<float>(p.x()) - .5f,
-                            static_cast<float>(p.y()) - .5f, ch) /
-                         255 -
-                     .5f) *
-                    2;
-            }
+            write(x, y, p.x(), p.y());
         }
     return crop;
 }
@@ -778,8 +839,8 @@ RecognizedLine PaddleDecode(std::span<const float> probabilities, int steps, int
     if (steps <= 0 || classes != dictionary.size() ||
         probabilities.size() != static_cast<std::size_t>(steps) * classes)
         return {};
-    std::vector<PaddleToken> tokens;
-    int previous = -1;
+    std::vector<PaddleStep> bestSteps;
+    bestSteps.reserve(static_cast<std::size_t>(steps));
     for (int t = 0; t < steps; ++t)
     {
         const auto row = probabilities.subspan(static_cast<std::size_t>(t) * classes, classes);
@@ -787,19 +848,36 @@ RecognizedLine PaddleDecode(std::span<const float> probabilities, int steps, int
                         [](float v) { return !std::isfinite(v) || v < 0 || v > 1.0001f; }))
             return {};
         const auto best = std::max_element(row.begin(), row.end());
-        const int id = static_cast<int>(best - row.begin());
-        if (*best < 0 || *best > 1.0001f)
+        bestSteps.push_back({static_cast<int>(best - row.begin()), *best});
+    }
+    return PaddleDecodeBest(bestSteps, quad, dictionary);
+}
+
+RecognizedLine PaddleDecodeBest(std::span<const PaddleStep> best, const PaddleQuad &quad,
+                                const QStringList &dictionary)
+{
+    std::vector<PaddleToken> tokens;
+    int previous = -1;
+    for (int t = 0; t < static_cast<int>(best.size()); ++t)
+    {
+        const auto [id, confidence] = best[static_cast<std::size_t>(t)];
+        if (id < 0 || id >= dictionary.size() || !(confidence >= 0 && confidence <= 1.0001f))
             return {};
         if (id != 0)
         {
             if (id == previous && !tokens.empty())
                 tokens.back().last = t;
             else
-                tokens.push_back({id, t, t, *best});
+                tokens.push_back({id, t, t, confidence});
         }
         previous = id;
     }
-    return PaddleDecodeTokens(tokens, steps, quad, dictionary);
+    return PaddleDecodeTokens(tokens, static_cast<int>(best.size()), quad, dictionary);
+}
+
+PaddleBestSteps PaddleInferenceSession::ReadRows(std::span<const float>, int, int)
+{
+    throw std::logic_error("This session reads one row at a time.");
 }
 
 RecognizedLine PaddleDecodeTokens(std::span<const PaddleToken> tokens, int steps,
@@ -940,6 +1018,68 @@ RecognizedLine PaddleDecodeTokens(std::span<const PaddleToken> tokens, int steps
         }
     }
     return line;
+}
+
+bool PaddleReadRows(PaddleInferenceSession &recognizer, const QImage &crop, const QVector<PaddleQuad> &quads,
+                    const QStringList &dictionary, const std::atomic<bool> &cancelled,
+                    const std::function<void(RecognizedLine)> &append)
+{
+    constexpr int kCanvas = 1024;
+    struct Row
+    {
+        PaddleQuad quad;
+        int validWidth{}, width{};
+        RecognizedLine line;
+    };
+    std::vector<Row> rows;
+    for (const auto &detected : quads)
+        for (const auto &quad : PaddleRecognitionWindows(detected))
+        {
+            const double w = PaddleRecognitionWidth(quad), h = PaddleRecognitionHeight(quad);
+            if (w < 2 || h < 2)
+                continue;
+            const int valid = std::clamp(static_cast<int>(std::ceil(48 * w / h)), 1, kCanvas);
+            rows.push_back({quad, valid, recognizer.RowWidth(valid), {}});
+        }
+    std::vector<std::size_t> order(rows.size());
+    std::iota(order.begin(), order.end(), std::size_t{});
+    std::stable_sort(order.begin(), order.end(),
+                     [&](auto a, auto b) { return rows[a].width > rows[b].width; });
+    const auto capacity = static_cast<std::size_t>(recognizer.RowCapacity());
+    std::vector<float> pixels;
+    for (std::size_t first = 0; first < order.size(); first += capacity)
+    {
+        if (cancelled.load())
+            return false;
+        const auto count = std::min(capacity, order.size() - first);
+        const int width = rows[order[first]].width;
+        pixels.clear();
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const auto &row = rows[order[first + i]];
+            const auto normalized = PaddleRectify(crop, row.quad, width, row.validWidth);
+            if (normalized.size() != std::size_t(3 * 48 * width))
+                throw std::runtime_error("PaddleOCR line geometry is outside the image.");
+            pixels.insert(pixels.end(), normalized.begin(), normalized.end());
+        }
+        const auto read = recognizer.ReadRows(pixels, static_cast<int>(count), width);
+        if (read.rows != static_cast<int>(count) || read.steps <= 0 ||
+            read.best.size() != count * std::size_t(read.steps) || read.classes != dictionary.size())
+            throw std::runtime_error("PaddleOCR dictionary/output dimension mismatch.");
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            auto &row = rows[order[first + i]];
+            // One step covers eight columns, and a partial step counts.
+            const int steps = std::min(read.steps, (row.validWidth + 7) / 8);
+            row.line = PaddleDecodeBest(std::span(read.best).subspan(i * std::size_t(read.steps), std::size_t(steps)),
+                                        row.quad, dictionary);
+        }
+    }
+    if (cancelled.load())
+        return false;
+    for (auto &row : rows)
+        append(std::move(row.line));
+    return true;
 }
 
 } // namespace okuflow::uct

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "okuflow/common/portable_pipeline.hpp"
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -28,7 +29,9 @@ public:
     // output. Returns true when output holds the corrected, tightly packed
     // opaque picture. On false the caller shows bgra; output is unspecified.
     bool Apply(unsigned width, unsigned height, std::span<const std::uint8_t> bgra,
-               const ProcessingSettings& settings, std::vector<std::uint8_t>& output);
+               const ProcessingSettings& settings, std::vector<std::uint8_t>& output,
+               const ScreenCorrection& correction = {});
+    ScreenCorrection::Corners Corners() const;
 
     // True while the last result contained retained pixels, including the
     // short blend back to the live picture.

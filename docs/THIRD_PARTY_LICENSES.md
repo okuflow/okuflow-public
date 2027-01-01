@@ -8,7 +8,7 @@ partitions derive from the exact Apache-2.0 upstream revisions in
 `scripts/uct/formula-packs.json`. Downloads retain original model cards/configs,
 the complete Apache license and a NOTICE identifying the first-party partition
 modification. Model assets are separate from application releases; no graphs or
-GPU engines enter Git or the standard medium-only OCR bundle.
+GPU engines enter Git or the standard OCR bundle.
 
 Native vector formula layout vendors MicroTeX at
 `0e3707f6dafebb121d98b53c64364d16fefe481d` (MIT, Nano Michael), and tinyxml2
@@ -130,6 +130,7 @@ are in `scripts/uct/distribution.json`; source archives are in
 | Microsoft DirectML 1.15.4 | Microsoft DirectML software license terms, proprietary | `app/ocr/directml/licenses/DirectML-*` |
 | ncnn 20261020, statically linked | BSD-3-Clause, with zlib and BSD-2-Clause parts listed in its notice | `app/ocr/vulkan/licenses/ncnn-LICENSE.txt` |
 | glslang 16.5.0 from the ncnn SDK, statically linked | Multiple permissive terms, recorded as `LicenseRef-glslang-16.5.0` | `app/ocr/vulkan/licenses/glslang-LICENSE.txt` |
+| PP-OCRv6 packed HIP weights, Tiny through Medium | Apache-2.0, modified | `app/ocr/MODEL_LICENSES.txt`, `app/models/uct/MODIFICATIONS.txt` |
 | PP-OCRv6 medium graphs converted for ncnn | Apache-2.0, modified | `app/ocr/MODEL_LICENSES.txt`, `app/ocr/vulkan/MODEL_CONVERSION.txt` |
 
 The ncnn and glslang notices in `third_party/ncnn/` are the exact upstream files
@@ -143,6 +144,20 @@ and Xbox that work with machine learning tools and frameworks. They prohibit
 offering it stand-alone. The project owner approved the narrow DirectML
 linking permission in [LICENSE](../LICENSE) under GPL section 7. Microsoft
 retains its own terms. Keep the runtime and notices together with OkuFlow.
+
+## Native AMD processing and text recognition (1 January 2027)
+
+The HIP implementation adapts code from the owner's OkuRead project. It declares the driver functions itself
+and loads `amdhip64` from the installed AMD display driver. LLVM 21 compiles the
+kernels at build time and is not shipped. The shared image passes retain the
+existing AMD FSR 1 and NVIDIA Image Scaling notices. Enhanced zoom adds no
+model or external runtime. The weight files in the `amd` model
+folder are converted from the PP-OCRv6 models and keep their Apache-2.0 terms.
+The inventory in `scripts/uct/distribution.json` pins all six modified files.
+`app/ocr/MODEL_LICENSES.txt` contains the original license. The conversion
+notice in `app/models/uct/MODIFICATIONS.txt` identifies the upstream revisions
+and the original and packed SHA-256 digests. Tiny and Small still require
+the optional original models and their matching configurations.
 
 ## BF16 model family preparation (development only)
 

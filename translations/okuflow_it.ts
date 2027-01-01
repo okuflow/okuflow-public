@@ -396,6 +396,10 @@
             <translation>Elimina l'abbagliamento</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Zoom migliorato</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

@@ -1,3 +1,4 @@
+#include "cuda_test_device.hpp"
 #include "okuflow/common/maxine_superres.hpp"
 #include "maxine_fake_sdk.hpp"
 #include <cuda_runtime_api.h>
@@ -227,7 +228,7 @@ void FaultedOwnershipRemainsQuarantined(Module& image, Module& effects, GpuBuffe
 int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
     int devices = 0;
-    if (cudaGetDeviceCount(&devices) != cudaSuccess || devices == 0) return 77;
+    if (const int result = CheckCudaTestDevice(&devices)) return result;
     try {
         Cuda(cudaSetDevice(0));
         GpuBuffers buffers;

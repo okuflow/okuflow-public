@@ -13,9 +13,10 @@ foreach(test IN ITEMS portable_geometry portable_compute)
     add_test(NAME ${test} COMMAND ${test}_tests)
     set_tests_properties(${test} PROPERTIES LABELS "headless" TIMEOUT 45 ENVIRONMENT "OKUFLOW_BACKEND=cpu")
 endforeach()
-foreach(provider IN ITEMS directcompute vulkan)
+foreach(provider IN ITEMS amd directcompute vulkan)
     add_test(NAME portable_${provider} COMMAND portable_compute_tests ${provider})
-    set_tests_properties(portable_${provider} PROPERTIES LABELS "gpu" SKIP_RETURN_CODE 77 TIMEOUT 90)
+    set_tests_properties(portable_${provider} PROPERTIES LABELS "gpu" SKIP_RETURN_CODE 77 TIMEOUT 90
+        ENVIRONMENT "OKUFLOW_BACKEND=${provider}")
 endforeach()
 add_test(NAME cuda_target_policy
     COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/cuda_target_policy.cmake")

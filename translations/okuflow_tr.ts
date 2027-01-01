@@ -396,6 +396,10 @@
             <translation>Parlamayı Azalt</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Geliştirilmiş yakınlaştırma</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Süper Çözünürlük</translation>
         </message>

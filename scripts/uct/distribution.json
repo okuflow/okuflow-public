@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "description": "Private Windows x64 UCT payload; medium detector and recognizer only, one ONNX Runtime shared by CPU and DirectML, ncnn Vulkan graphs, exact file inventory, no model-quality gate",
+  "description": "Private Windows x64 UCT payload; medium ONNX detector and recognizer, all six packed HIP weight files, one ONNX Runtime shared by CPU and DirectML, ncnn Vulkan graphs, exact file inventory, no model-quality gate",
   "maxFileBytes": 536870912,
   "maxTotalBytes": 3221225472,
   "packages": [
     {
       "id": "paddleocr",
-      "version": "PP-OCRv6 medium FP32 source graphs; native BF16 engine preparation; pnnx-converted FP32 ncnn graphs",
+      "version": "PP-OCRv6 medium FP32 source graphs; native BF16 engine preparation; pnnx-converted FP32 ncnn graphs; Tiny, Small and Medium packed AMD HIP weights",
       "licenseDeclared": "Apache-2.0",
       "noticePaths": [
         "app/ocr/MODEL_LICENSES.txt",
@@ -437,6 +437,54 @@
       "bytes": 269390448,
       "sha256": "cb69e038787ddf4f1a15f18517ec158ba9e5d581a4248831db6c35a9d806bec0",
       "package": "tensorrt"
+    },
+    {
+      "root": "runtime",
+      "source": "amd/det.bin",
+      "path": "app/ocr/amd/det.bin",
+      "bytes": 19188256,
+      "sha256": "ffb4151581383bb9a2151555b990ccd04bbdef865b817beb70801e0fc6b0817e",
+      "package": "paddleocr"
+    },
+    {
+      "root": "runtime",
+      "source": "amd/rec.bin",
+      "path": "app/ocr/amd/rec.bin",
+      "bytes": 36145584,
+      "sha256": "c2bdf5a032e967dad7c1de2527f6c19b726d296a7c0dab3682946e344e1e65f9",
+      "package": "paddleocr"
+    },
+    {
+      "root": "runtime",
+      "source": "amd/det_tiny.bin",
+      "path": "app/ocr/amd/det_tiny.bin",
+      "bytes": 898336,
+      "sha256": "0f3fe5aafa79be5101295c7c60b1888b43ce1e60878ba97e4bc559123e26d892",
+      "package": "paddleocr"
+    },
+    {
+      "root": "runtime",
+      "source": "amd/rec_small.bin",
+      "path": "app/ocr/amd/rec_small.bin",
+      "bytes": 10736304,
+      "sha256": "c63a7f757bcb4f4aa9b7103ea27121912b0a4c0f1c8fe041699c4a4f09fdc742",
+      "package": "paddleocr"
+    },
+    {
+      "root": "runtime",
+      "source": "amd/det_small.bin",
+      "path": "app/ocr/amd/det_small.bin",
+      "bytes": 4015904,
+      "sha256": "86edd482b5dbb53f2890ce126b7987723124325d334ffda85d52bba4dd2af599",
+      "package": "paddleocr"
+    },
+    {
+      "root": "runtime",
+      "source": "amd/rec_tiny.bin",
+      "path": "app/ocr/amd/rec_tiny.bin",
+      "bytes": 2279632,
+      "sha256": "fbb9283117bf0063d3c7a5b9663f7d7716b0ed1e3572f3f24f783562e5ef937f",
+      "package": "paddleocr"
     }
   ],
   "modelTiers": [

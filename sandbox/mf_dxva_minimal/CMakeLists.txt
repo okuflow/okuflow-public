@@ -26,6 +26,5 @@ target_link_libraries(mf_dxva_minimal PRIVATE
 if(OKUFLOW_ENABLE_CUDA)
     target_link_libraries(mf_dxva_minimal PRIVATE
         CUDA::cudart_static
-        CUDA::cuda_driver
     )
 endif()

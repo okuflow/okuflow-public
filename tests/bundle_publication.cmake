@@ -63,6 +63,16 @@ if(WIN32)
     set_tests_properties(update_acceptance_contract PROPERTIES TIMEOUT 60 LABELS "headless;packaging"
         REQUIRED_FILES "${PROJECT_SOURCE_DIR}/scripts/test_update_acceptance.ps1;${PROJECT_SOURCE_DIR}/scripts/windows-installer/update_acceptance.ps1")
 
+    add_test(NAME release_device_contract COMMAND "${OKUFLOW_PWSH_EXECUTABLE}" -NoProfile -File
+        "${PROJECT_SOURCE_DIR}/scripts/test_release_devices.ps1" -CTest "${CMAKE_CTEST_COMMAND}")
+    set_tests_properties(release_device_contract PROPERTIES TIMEOUT 30 LABELS "headless;packaging"
+        REQUIRED_FILES "${PROJECT_SOURCE_DIR}/scripts/test_release_devices.ps1;${CMAKE_CTEST_COMMAND};${PROJECT_SOURCE_DIR}/scripts/run_test_gate.ps1")
+
+    add_test(NAME github_draft_contract COMMAND "${OKUFLOW_PWSH_EXECUTABLE}" -NoProfile -File
+        "${PROJECT_SOURCE_DIR}/scripts/test_github_draft.ps1")
+    set_tests_properties(github_draft_contract PROPERTIES TIMEOUT 30 LABELS "headless;packaging"
+        REQUIRED_FILES "${PROJECT_SOURCE_DIR}/scripts/test_github_draft.ps1;${PROJECT_SOURCE_DIR}/scripts/windows-installer/github_draft.ps1")
+
     add_test(NAME release_provenance_contract COMMAND "${OKUFLOW_PWSH_EXECUTABLE}" -NoProfile -File
         "${PROJECT_SOURCE_DIR}/scripts/test_release_provenance.ps1"
         -CMake "${CMAKE_COMMAND}" -Ninja "${CMAKE_MAKE_PROGRAM}")

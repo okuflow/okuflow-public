@@ -8,13 +8,19 @@ CPU recognition remains FP32. Model errors and BF16/FP32 disagreement are not
 startup, packaging or precision-selection gates. Saved tiers and tiny N1 service
 remain the application's responsibility.
 
-The inventory now includes only original medium FP32 detector/recognizer graphs,
+The inventory includes original medium FP32 detector/recognizer graphs,
 their configurations/dictionaries and model cards, the original Apache-2.0 model
 license and historical conversion provenance. `MODIFICATIONS.txt` identifies the
 native BF16 recipe, source/config hashes and upstream revisions. The app prepares
 BF16 inside TensorRT rather than shipping duplicate converted graphs. The Python
 converter remains source provenance and is never executed by app/staging.
 Tiny/small tiers are optional verified downloads; see [model setup](model_installation.md).
+
+Native AMD recognition reads six packed weight files in `app/ocr/amd`. Run
+`python -B tools/amd/prepare.py --models <runtime root>` after preparing
+the six pinned original graphs. The installer checks the file sizes and
+SHA-256 hashes against `src/amd/recipes.hpp` and includes a conversion
+notice. Tiny and Small still need their original downloads before selection.
 
 One ONNX Runtime serves both CPU and DirectML: the x64 build from Microsoft's
 `Microsoft.ML.OnnxRuntime.DirectML` 1.24.4 package, in `app/ocr/directml/` with
@@ -59,7 +65,7 @@ This is the desktop GPU inventory: native Turing, consumer/workstation Ampere,
 Ada and Blackwell resources, plus PTX. Server-only SM80/90/100 builder DLLs are
 not bundled; a separately installed full SDK remains an explicit runtime
 override. This payload does not claim fresh-build support on those server GPUs.
-Only the two medium FP32 model roles are included; other tiers download on demand.
+The original FP32 graphs cover the two Medium roles. Other tiers download on demand.
 
 No SDK headers, static/import libraries, SDK tools, `trtexec`, unlisted DLL
 expansions, Python environments, archives, plans, timing caches, model review
@@ -91,10 +97,10 @@ reproduce the pinned graph bytes. Keep the converted graphs themselves.
 ## Integration API
 
 Supply physical, absolute local directories. `ModelsRoot` is no longer required
-by the medium FP32-only inventory; its parameter remains for historical inputs.
+for the current inventory. Its parameter remains for historical inputs.
 `CudaRoot` contains `bin/` and `LICENSE`;
 `TensorRtRoot` contains `bin/` and `doc/`; `RuntimeRoot` contains `det/`, `rec/`,
-`directml/` and `vulkan/`. Repository inputs resolve from the script location.
+`amd/`, `directml/` and `vulkan/`. Repository inputs resolve from the script location.
 
 ```powershell
 $receipt = & "$repo/scripts/stage_uct_payload.ps1" `

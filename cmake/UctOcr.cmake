@@ -1,6 +1,7 @@
 # Optional, runtime-loaded OCR adapters. No network access during configuration.
 option(OKUFLOW_UCT_REQUIRE_PADDLE_CPU "Require CPU Paddle adapter headers instead of a Windows-only fallback build" OFF)
 option(OKUFLOW_UCT_REQUIRE_TENSORRT "Require TensorRT adapter headers and CUDA" OFF)
+option(OKUFLOW_ENABLE_AMD "Build native AMD (HIP) effects and text recognition; needs Clang 21 with the AMDGPU backend" OFF)
 option(OKUFLOW_REQUIRE_PORTABLE_GPU "Require DirectML and Vulkan in shipping builds" OFF)
 function(okuflow_configure_ocr target)
     include("${PROJECT_SOURCE_DIR}/cmake/MathRender.cmake")
@@ -43,6 +44,8 @@ function(okuflow_configure_ocr target)
     if(NOT TARGET okuflow_ocr_sessions)
         add_library(okuflow_ocr_sessions STATIC
             "${PROJECT_SOURCE_DIR}/src/common/uct_directml.cpp"
+            "${PROJECT_SOURCE_DIR}/src/common/uct_onnx_edit.cpp"
+            "${PROJECT_SOURCE_DIR}/src/common/uct_amd.cpp"
             "${PROJECT_SOURCE_DIR}/src/common/uct_vulkan.cpp")
         target_include_directories(okuflow_ocr_sessions PRIVATE "${PROJECT_SOURCE_DIR}/include")
         target_link_libraries(okuflow_ocr_sessions PRIVATE Qt6::Core Qt6::Gui)
@@ -83,6 +86,14 @@ function(okuflow_configure_ocr target)
         else()
             target_compile_definitions(okuflow_ocr_sessions PRIVATE OKUFLOW_UCT_NCNN=0)
         endif()
+    endif()
+    if(OKUFLOW_ENABLE_AMD AND NOT TARGET okuflow_amd)
+        if(NOT WIN32 OR NOT ort_headers)
+            message(FATAL_ERROR "The AMD text path needs Windows and the DirectML adapter as its fallback")
+        endif()
+        include("${PROJECT_SOURCE_DIR}/cmake/Amd.cmake")
+        target_compile_definitions(okuflow_ocr_sessions PRIVATE OKUFLOW_UCT_AMD=1)
+        target_link_libraries(okuflow_ocr_sessions PRIVATE okuflow_amd)
     endif()
     target_link_libraries(${target} PRIVATE okuflow_ocr_sessions)
     set(OKUFLOW_UCT_TENSORRT_ROOT "" CACHE PATH "Optional TensorRT 11.4 SDK root (defaults to TENSORRT_ROOT global install)")

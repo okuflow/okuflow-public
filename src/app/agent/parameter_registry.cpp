@@ -301,26 +301,26 @@ constexpr ParameterDescriptor kParameters[] = {
      ParameterGroup::Image, R"parameter({"type":"boolean"})parameter",
      "none", "live_profile", ParameterPermission::View, ParameterAccess::WritableWithPolicy, ParameterApproval::Explicit,
      "src/app/app_controls.cpp", "OnTextClarityControlsChanged",
-     "OKUFLOW_ENABLE_TEXT_SR + installed Maxine runtime + CUDA; status/performance fallback separate from "
+     "Enhanced zoom on portable backends or Maxine with optional runtime on CUDA. Check effective state separately from "
      "requested preference"},
     {{Field::SuperResStrength, "image.superResolution.strength", "image.superRes.strength", "NVIDIA Super Resolution"},
      ParameterGroup::Image,
      R"parameter({"type":"number","minimum":0,"maximum":1})parameter", "normalized_strength", "live_profile",
      ParameterPermission::View, ParameterAccess::WritableWithPolicy, ParameterApproval::Explicit, "src/app/app_controls.cpp",
      "OnTextClarityControlsChanged",
-     "OKUFLOW_ENABLE_TEXT_SR + installed Maxine runtime + CUDA; status/performance fallback separate from "
+     "Enhanced zoom on portable backends or Maxine with optional runtime on CUDA. Check effective state separately from "
      "requested preference"},
     {{Field::SuperResPrefer2x, "image.superResolution.prefer2x", "image.superRes.prefer2x", "Faster 2x mode (narrower view)"},
      ParameterGroup::Image, R"parameter({"type":"boolean"})parameter",
      "none", "live_profile", ParameterPermission::View, ParameterAccess::WritableWithPolicy, ParameterApproval::Explicit,
      "src/app/app_controls.cpp", "OnTextClarityControlsChanged",
-     "OKUFLOW_ENABLE_TEXT_SR + installed Maxine runtime + CUDA; status/performance fallback separate from "
+     "Enhanced zoom on portable backends or Maxine with optional runtime on CUDA. Check effective state separately from "
      "requested preference"},
     {{Field::SuperResUltra1440p, "image.superResolution.ultra1440p", "image.superRes.ultra1440p", "Ultra quality (full frame, up to 1440p)"},
      ParameterGroup::Image, R"parameter({"type":"boolean"})parameter",
      "none", "live_profile", ParameterPermission::View, ParameterAccess::WritableWithPolicy, ParameterApproval::Explicit,
      "src/app/app_controls.cpp", "OnTextClarityControlsChanged",
-     "OKUFLOW_ENABLE_TEXT_SR + installed Maxine runtime + CUDA; status/performance fallback separate from "
+     "Enhanced zoom on portable backends or Maxine with optional runtime on CUDA. Check effective state separately from "
      "requested preference"},
     {{Field::SuperResPerformanceOverride, "image.superResolution.performanceOverride", "image.superRes.performanceOverride", "Ignore 24 ms performance limit"},
      ParameterGroup::Image,

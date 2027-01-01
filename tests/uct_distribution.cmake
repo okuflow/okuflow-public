@@ -2,6 +2,7 @@ if(WIN32)
     include("${PROJECT_SOURCE_DIR}/cmake/PowerShell.cmake")
     okuflow_find_powershell(OKUFLOW_PWSH_EXECUTABLE)
     set(uct_distribution_inputs
+        "${PROJECT_SOURCE_DIR}/src/amd/recipes.hpp"
         "${PROJECT_SOURCE_DIR}/scripts/stage_uct_payload.ps1"
         "${PROJECT_SOURCE_DIR}/scripts/prepare_portable_ocr.ps1"
         "${PROJECT_SOURCE_DIR}/scripts/uct/portable-ocr.json"

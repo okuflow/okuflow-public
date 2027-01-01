@@ -331,9 +331,39 @@ QPushButton* MainWindow::aiSettingsButton() const { return aiSettingsButton_; }
 QPushButton* MainWindow::openNotesButton() const { return openNotesButton_; }
 QPushButton* MainWindow::setupAssistantButton() const { return setupAssistantButton_; }
 
+void MainWindow::setPortableZoomControls(bool portable)
+{
+    const auto name = TranslateUi(portable ? QStringLiteral("Enhanced zoom")
+                                           : QStringLiteral("NVIDIA Super Resolution"));
+    if (!mlTextSuperResolutionCheckbox_ ||
+        (portableZoomControls_ == portable && mlTextSuperResolutionCheckbox_->text() == name)) return;
+    portableZoomControls_ = portable;
+    const auto strength = name + QStringLiteral(" — ") + TranslateUi(QStringLiteral("Sharpness"));
+    const auto twice = portable ? TranslateUi(QStringLiteral("Zoom %L1 times")).arg(2)
+                                : TranslateUi(QStringLiteral("Faster 2x mode (narrower view)"));
+    const auto ultra = TranslateUi(QStringLiteral("Ultra quality (full frame, up to 1440p)"));
+    const auto describe = [](QWidget* control, const QString& title, const QString& help) {
+        control->setAccessibleName(title);
+        control->setAccessibleDescription(help);
+        control->setToolTip(help);
+    };
+    mlTextSuperResolutionCheckbox_->setText(name);
+    mlTextSuperResolutionPrefer2xCheckbox_->setText(twice);
+    describe(mlTextSuperResolutionCheckbox_, name, TranslateUi(QStringLiteral("Zoom %L1 times")).arg(1.33));
+    describe(mlTextSuperResolutionStrengthSlider_, strength, strength);
+    describe(mlTextSuperResolutionPrefer2xCheckbox_, twice, twice);
+    describe(mlTextSuperResolutionUltra1440pCheckbox_, ultra, ultra);
+    mlTextSuperResolutionStatusLabel_->setAccessibleName(portable ? name :
+        TranslateUi(QStringLiteral("NVIDIA Super Resolution status")));
+    if (maxineAttribution_) maxineAttribution_->setVisible(!portable);
+    setSuperResStatus(QStringLiteral("Off"), false);
+    if (!portable) setMaxineRuntimeInstalled(maxineRuntimeInstalled_);
+}
+
 void MainWindow::setMaxineRuntimeInstalled(bool installed)
 {
     maxineRuntimeInstalled_ = installed;
+    if (portableZoomControls_) return;
 #if OKUFLOW_ENABLE_TEXT_SR
     if (mlTextSuperResolutionCheckbox_) {
         mlTextSuperResolutionCheckbox_->setEnabled(installed);
@@ -454,7 +484,7 @@ void MainWindow::setSuperResStatus(const QString& status,
     }
     SetLiveText(mlTextSuperResolutionStatusLabel_, status,
                 LivePoliteness::kSilent,
-                QStringLiteral("NVIDIA Super Resolution status"));
+                portableZoomControls_ ? QStringLiteral("Enhanced zoom") : QStringLiteral("NVIDIA Super Resolution status"));
     mlTextSuperResolutionStatusLabel_->setToolTip(status);
     mlTextSuperResolutionStatusLabel_->setAccessibleDescription(status);
     superResStatusKnown_ = true;
@@ -463,7 +493,7 @@ void MainWindow::setSuperResStatus(const QString& status,
     UpdateSuperResStatusStyle();
     if (mlTextSuperResolutionOverrideCheckbox_) {
         mlTextSuperResolutionOverrideCheckbox_->setVisible(
-            maxineRuntimeInstalled_ &&
+            !portableZoomControls_ && maxineRuntimeInstalled_ &&
             (performanceLimited || mlTextSuperResolutionOverrideCheckbox_->isChecked()));
     }
 }

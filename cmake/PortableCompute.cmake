@@ -12,7 +12,11 @@ file(CONFIGURE OUTPUT "${generated}/effects_hlsl.hpp"
 add_library(okuflow_compute STATIC
     "${effects_dir}/effects.cpp" "${effects_dir}/geometry.cpp"
     "${effects_dir}/directx_compute.cpp" "${effects_dir}/vulkan_compute.cpp"
-    "${effects_dir}/portable_pipeline.cpp")
+    "${effects_dir}/portable_pipeline.cpp" "${effects_dir}/amd_compute.cpp")
+if(OKUFLOW_ENABLE_AMD)
+    target_link_libraries(okuflow_compute PRIVATE okuflow_amd)
+    target_compile_definitions(okuflow_compute PRIVATE OKUFLOW_AMD_EFFECTS=1)
+endif()
 target_include_directories(okuflow_compute PRIVATE "${generated}" PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(okuflow_compute PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE
     OKUFLOW_HAS_CUDA_EXT_MEMORY=0)
@@ -20,7 +24,9 @@ if(WIN32)
     target_link_libraries(okuflow_compute PRIVATE d3d11 dxgi d3dcompiler)
 endif()
 find_package(Vulkan QUIET)
-if(Vulkan_FOUND AND Vulkan_GLSLC_EXECUTABLE)
+# The Windows executor resolves symbols from the system loader. It needs
+# SDK headers and glslc even when the optional import library is absent.
+if(Vulkan_GLSLC_EXECUTABLE AND (Vulkan_FOUND OR (WIN32 AND EXISTS "${Vulkan_INCLUDE_DIR}/vulkan/vulkan.h")))
     add_custom_command(OUTPUT "${generated}/effects.spv.inc"
         COMMAND "${Vulkan_GLSLC_EXECUTABLE}" -x hlsl -fshader-stage=compute -fentry-point=main
             --target-env=vulkan1.1 -O -mfmt=c "${effects_shader}" -o "${generated}/effects.spv.inc"
@@ -30,7 +36,7 @@ if(Vulkan_FOUND AND Vulkan_GLSLC_EXECUTABLE)
     target_sources(okuflow_compute PRIVATE "${generated}/effects.spv.inc")
     target_compile_definitions(okuflow_compute PRIVATE OKUFLOW_VULKAN=1)
     if(WIN32)
-        target_link_libraries(okuflow_compute PRIVATE Vulkan::Headers)
+        target_include_directories(okuflow_compute PRIVATE "${Vulkan_INCLUDE_DIR}")
     else()
         target_link_libraries(okuflow_compute PRIVATE Vulkan::Vulkan)
     endif()

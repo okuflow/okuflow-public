@@ -1,3 +1,4 @@
+#include "cuda_test_device.hpp"
 #include "okuflow/cuda/cuda_interop.hpp"
 #include "okuflow/common/maxine_superres.hpp"
 #include "maxine_fake_sdk.hpp"
@@ -48,13 +49,12 @@ struct FakeModule {
 class Harness {
 public:
     Harness() {
-        Require(cuInit(0) == CUDA_SUCCESS, "CUDA driver initialization failed");
-        CUdevice cudaDevice{};
-        Require(cuDeviceGet(&cudaDevice, 0) == CUDA_SUCCESS, "CUDA device lookup failed");
+        cudaDeviceProp device{};
+        Cuda(cudaGetDeviceProperties(&device, 0));
+        Require(device.luidDeviceNodeMask != 0, "CUDA device has no D3D adapter identity");
         LUID luid{};
-        unsigned int nodeMask{};
-        Require(cuDeviceGetLuid(reinterpret_cast<char*>(&luid), &nodeMask, cudaDevice) == CUDA_SUCCESS,
-                "CUDA device has no D3D adapter identity");
+        static_assert(sizeof(device.luid) == sizeof(luid));
+        std::memcpy(&luid, device.luid, sizeof(luid));
         ComPtr<IDXGIFactory4> factory;
         Hr(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "DXGI factory creation failed");
         ComPtr<IDXGIAdapter1> adapter;
@@ -228,10 +228,7 @@ void CheckFallback(Harness& harness, unsigned char value, std::uint64_t previous
 int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
     try {
-        int devices{};
-        const auto availability = cudaGetDeviceCount(&devices);
-        if (availability == cudaErrorNoDevice || (availability == cudaSuccess && devices == 0)) return 77;
-        Cuda(availability);
+        if (const int result = CheckCudaTestDevice()) return result;
         const QString imagePath = QString::fromUtf8(OKUFLOW_MAXINE_FAKE_IMAGE);
         const QString effectsPath = QString::fromUtf8(OKUFLOW_MAXINE_FAKE_EFFECTS);
         const auto directory = QFileInfo(imagePath).absolutePath();

@@ -91,6 +91,7 @@ function New-MetadataFixture([string]$Name) {
     $ort = Add-FixtureFile $f 'app/ocr/directml/onnxruntime.dll' runtime 'directml/onnxruntime.dll' onnxruntime 'Synthetic runtime bytes; never loaded.'
     $pins = @{models=@();ort=@{dllSha256=$ort.sha256;sha256=('1'*64)};tensorrt=@{sha256=('2'*64)}}
     $bf16 = @{models=@();converterSha256=$converter.sha256;conversion='synthetic fixture'}
+    $recipes = @()
     foreach ($kind in @('det','rec')) {
         foreach ($tier in @('tiny','small','medium')) {
             $dir = "$kind/$tier"
@@ -103,6 +104,9 @@ function New-MetadataFixture([string]$Name) {
                 $config = @{sha256=(Get-UctBytesHash ([Text.Encoding]::UTF8.GetBytes("Synthetic configuration $dir")))}
             }
             $modified = @{sha256=(Get-UctBytesHash ([Text.Encoding]::UTF8.GetBytes("Synthetic BF16 $dir")))}
+            $stem = if ($tier -ceq 'medium') { $kind } else { "${kind}_$tier" }
+            $hip = Add-FixtureFile $f "app/ocr/amd/$stem.bin" runtime "amd/$stem.bin" paddleocr "Synthetic HIP $dir"
+            $recipes += '{"' + $stem + '", "' + $graph.sha256 + '", "' + $hip.sha256 + '", ' + $hip.bytes + ','
             $pins.models += @{directory=$dir;kind=$kind;tier=$tier;repository="synthetic/$dir";revision=('3'*40);
                 files=@{'inference.onnx'=$graph.sha256;'inference.yml'=$config.sha256}}
             $bf16.models += @{role=$(if($kind -ceq 'det'){'detector'}else{'recognizer'});tier=$tier;
@@ -112,6 +116,8 @@ function New-MetadataFixture([string]$Name) {
     }
     $f.bf16 = $bf16.Clone()
     $f.bf16.models = @($bf16.models | Where-Object tier -CEQ 'medium')
+    Write-FixtureText (Join-Path $f.repo 'src/amd/recipes.hpp') ($recipes -join "`n")
+    $f.bf16.amd = @(Get-UctAmdWeights $f.catalog $pins $f.repo)
     $null = Add-FixtureFile $f 'app/ocr/pins.json' repo 'scripts/uct/pins.json' okuflow ($pins | ConvertTo-Json -Depth 15)
     $null = Add-FixtureFile $f 'app/models/uct/bf16-models.json' repo 'scripts/uct/bf16-models.json' okuflow ($bf16 | ConvertTo-Json -Depth 15)
     foreach ($notice in @(
@@ -226,9 +232,13 @@ try {
         Write-FixtureText (Join-Path $f.bundle 'COMMERCIAL.md') 'altered'
         Assert-MetadataRefused { Read-FixtureMetadata $f } 'size mismatch|notice differs'
         $f = New-MetadataFixture 'model-pin'
-        $f.catalog.files[2].sha256 = '0'*64
+        ($f.catalog.files | Where-Object path -CEQ 'app/ocr/det/medium/inference.onnx').sha256 = '0'*64
         Seal-Fixture $f
         Assert-MetadataRefused { Read-FixtureMetadata $f } 'model distribution parity'
+        $f = New-MetadataFixture 'packed-model-pin'
+        ($f.catalog.files | Where-Object path -CEQ 'app/ocr/amd/det_tiny.bin').sha256 = '0'*64
+        Seal-Fixture $f
+        Assert-MetadataRefused { Read-FixtureMetadata $f } 'HIP recipe mismatch'
     }
     Assert-Metadata ($script:passed -eq 7) 'Incomplete UCT metadata fixture coverage.'
     Write-Output "PASS: 7 model-free UCT metadata groups; synthetic catalogs/files only, no SDK/model/runtime/GUI/GPU execution. Evidence: $run"

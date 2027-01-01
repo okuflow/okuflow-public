@@ -144,6 +144,22 @@ target_include_directories(uct_paddle_tests PRIVATE ${PROJECT_SOURCE_DIR}/includ
 target_compile_definitions(uct_paddle_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 target_link_libraries(uct_paddle_tests PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test windowsapp)
 okuflow_configure_ocr(uct_paddle_tests)
+add_executable(uct_portable_text_tests uct_portable_text_tests.cpp
+    ${PROJECT_SOURCE_DIR}/src/common/uct_timing_trace.cpp
+    ${OKUFLOW_UCT_CORE_SOURCES}
+    ${PROJECT_SOURCE_DIR}/src/common/uct_region_planner.cpp
+    ${PROJECT_SOURCE_DIR}/src/common/view_transform.cpp
+    ${PROJECT_SOURCE_DIR}/src/common/uct_paddle_processing.cpp)
+target_include_directories(uct_portable_text_tests PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(uct_portable_text_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_link_libraries(uct_portable_text_tests PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+okuflow_configure_ocr(uct_portable_text_tests)
+add_test(NAME uct_portable_text_contract COMMAND uct_portable_text_tests)
+set_tests_properties(uct_portable_text_contract PROPERTIES TIMEOUT 30 LABELS "headless"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${QT_BIN_DIRECTORY}"
+    REQUIRED_FILES "${PROJECT_SOURCE_DIR}/src/common/uct_onnx_edit.cpp;${PROJECT_SOURCE_DIR}/src/common/uct_onnx_edit.hpp;${PROJECT_SOURCE_DIR}/src/common/uct_amd.cpp")
+include(uct_amd.cmake)
 add_test(NAME uct_formula_contract COMMAND uct_paddle_tests formulaCatalogBoundsAndCacheIdentity formulaByteLevelTokenizerKeepsFractions formulaWholeImagePreparationKeepsSparseInkAndBounds)
 set_tests_properties(uct_formula_contract PROPERTIES TIMEOUT 30 LABELS "headless"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1"

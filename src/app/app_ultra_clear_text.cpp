@@ -99,7 +99,8 @@ UctFrameContext OkuFlowApp::UltraClearTextContext(bool cudaScene, const ViewTran
     const bool portable = !cudaScene && !debugViewEnabled_ && !portableCameraName_.isEmpty();
     const bool requestedComposite = (cudaScene || portable)
         ? temporalSmoothEnabled_ || (stabilizationEnabled_ && bumpHoldEnabled_) ||
-          (portable && autoTextClarityEnabled_ && adaptiveBinarizationEnabled_ && textHysteresisEnabled_)
+          (portable && autoTextClarityEnabled_ && textHysteresisEnabled_ &&
+           (adaptiveBinarizationEnabled_ || (smartSharpenEnabled_ && selectiveSharpenEnabled_)))
         : debugViewEnabled_ && temporalSmoothEnabled_;
     // Displayed-composite truth above stays for annotations/observations.
     // UCT analysis is unsupported only for the CPU debug composite, whose

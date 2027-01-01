@@ -307,6 +307,7 @@ namespace {
     QT_TRANSLATE_NOOP("OkuFlow", "End of available recording. The retained image is still available."),
     QT_TRANSLATE_NOOP("OkuFlow", "End of video"),
     QT_TRANSLATE_NOOP("OkuFlow", "End of video. Seek to an earlier point to play again."),
+    QT_TRANSLATE_NOOP("OkuFlow", "Enhanced zoom"),
     QT_TRANSLATE_NOOP("OkuFlow", "Erase"),
     QT_TRANSLATE_NOOP("OkuFlow", "Erase annotation tool"),
     QT_TRANSLATE_NOOP("OkuFlow", "Erase tool"),

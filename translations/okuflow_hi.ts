@@ -396,6 +396,10 @@
             <translation>चकाचौंध को दबाएँ</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>बेहतर ज़ूम</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

@@ -109,14 +109,23 @@ try {
             'app/ocr/MODEL_LICENSES.txt','app/models/uct/MODEL_LICENSES.txt')
         $expected = @($extra)
         foreach ($m in @($pins.models | Where-Object tier -CEQ 'medium')) { foreach ($name in $m.files.Keys) { $expected += "app/ocr/$($m.directory)/$name" } }
-        Assert-Fixture ($manifest.files.Count -eq 40 -and !(Compare-Object ($expected | Sort-Object) ($manifest.files.path | Sort-Object))) 'Unexpected medium-only FP32 distribution file set.'
+        foreach ($stem in @('det','rec','det_tiny','rec_tiny','det_small','rec_small')) { $expected += "app/ocr/amd/$stem.bin" }
+        Assert-Fixture ($manifest.files.Count -eq 46 -and !(Compare-Object ($expected | Sort-Object) ($manifest.files.path | Sort-Object))) 'Unexpected UCT distribution file set.'
         foreach ($f in $manifest.files) {
             Assert-UctRelativePath $f.source
             Assert-UctRelativePath $f.path
             Assert-Fixture ($f.sha256 -cmatch '^[0-9a-f]{64}$' -and $f.bytes -gt 0 -and $f.bytes -le $manifest.maxFileBytes) 'Every manifest file needs a bounded exact pin.'
         }
         $notice = [Text.Encoding]::UTF8.GetString((Get-UctModificationBytes $catalog))
-        Assert-Fixture ($catalog.models.Count -eq 2) 'Modification notice must describe only the shipped medium pair.'
+        Assert-Fixture ($catalog.models.Count -eq 2 -and $catalog.amd.Count -eq 6) 'Missing original or packed model provenance.'
+        foreach ($w in $catalog.amd) {
+            Assert-Fixture ($notice.Contains($w.file.sha256) -and $notice.Contains($w.model.files['inference.onnx'])) 'Missing HIP conversion provenance.'
+        }
+        $changed = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable
+        ($changed.files | Where-Object path -CEQ 'app/ocr/amd/rec_tiny.bin').sha256 = '0' * 64
+        Assert-Refused { Test-UctPayloadCatalog $changed $repo } 'HIP recipe mismatch'
+        $changed.files = @($changed.files | Where-Object path -CNE 'app/ocr/amd/rec_tiny.bin')
+        Assert-Refused { Test-UctPayloadCatalog $changed $repo } 'six packed HIP'
         foreach ($m in $catalog.models) { Assert-Fixture ($notice.Contains($m.sourceSha256)) 'Preparation notice misses a source graph.' }
         Assert-Fixture ($notice.Contains('okuflow-native-bf16-conv-matmul-v1')) 'Native preparation recipe missing.'
         $extra = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable

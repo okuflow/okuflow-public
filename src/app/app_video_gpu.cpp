@@ -50,6 +50,8 @@ bool OkuFlowApp::AdmitSelectedMediaSceneRecipe(const MediaSceneRecipe& recipe) {
     portableMediaReady_.reset();
     portableMediaPending_.reset();
     portableMediaName_.clear();
+    portableMediaZoom_.reset();
+    portablePresentedZoom_.reset();
     mediaSceneRecipe_ = recipe;
     const bool quarter = (recipe[kMediaRecipeRotation] & 1) != 0;
     mediaSceneWidth_ = static_cast<UINT>(quarter ? recipe[3] : recipe[2]);

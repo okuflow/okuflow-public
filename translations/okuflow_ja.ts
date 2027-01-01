@@ -396,6 +396,10 @@
             <translation>反射光を抑える</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>高画質ズーム</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

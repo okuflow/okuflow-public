@@ -396,6 +396,10 @@
             <translation>Ngăn chặn ánh sáng chói</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Thu phóng nâng cao</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

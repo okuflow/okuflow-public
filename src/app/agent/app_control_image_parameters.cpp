@@ -22,6 +22,8 @@ bool AppControlTarget::SelectedMediaImageFieldAvailable(Field field, bool gpuAva
     if(field==Field::DebugView)return false;
     if(gpuAvailable)return true;
     switch(field) {
+    case Field::Temporal:case Field::TemporalAlpha:case Field::Stabilization:case Field::BumpHold:
+    case Field::Hysteresis:case Field::HysteresisStrength:case Field::KeystonePaused:
     case Field::Blur:case Field::BlurRadius:case Field::BlurSigma:
     case Field::Spatial:case Field::Upscaler:case Field::Sharpness:
     case Field::AutoContrast:case Field::AutoContrastStrength:case Field::Keystone:
@@ -30,6 +32,8 @@ bool AppControlTarget::SelectedMediaImageFieldAvailable(Field field, bool gpuAva
     case Field::SmartStrength:case Field::Clahe:case Field::ClaheLimit:case Field::TwoColor:
     case Field::SelectiveSharpen:case Field::FocusDetection:case Field::FocusThreshold:
     case Field::Glare:case Field::GlareStrength:
+    case Field::SuperResEnabled:case Field::SuperResStrength:
+    case Field::SuperResPrefer2x:case Field::SuperResUltra1440p:
         return portable;
     case Field::BlackWhite:case Field::Threshold:case Field::Contrast:case Field::Brightness:
     case Field::Scheme:case Field::CustomColorMode:case Field::CustomColorStopCount:
@@ -457,9 +461,7 @@ std::map<Field,QJsonValue> AppControlTarget::ImageParameterFields() const {
     fields[Field::SuperResUltra1440p]=app_.mlTextSuperResolutionUltra1440p_;
     fields[Field::SuperResPerformanceOverride]=app_.superResPerformanceOverride_;
     fields[Field::BumpHold]=app_.bumpHoldEnabled_;
-    fields[Field::KeystonePaused]=app_.MediaViewSelected()
-        ? app_.mediaGpuScene_ && app_.mediaGpuScene_->GetKeystoneTrackingState().paused
-        : app_.cudaSurface_ && app_.cudaSurface_->GetKeystoneTrackingState().paused;
+    fields[Field::KeystonePaused]=app_.CurrentCorrection().paused;
     return fields;
 }
 
@@ -506,11 +508,13 @@ QJsonObject AppControlTarget::QueryImageParameters(ToolId tool,const QJsonObject
             (ParameterWidget(field,*app_.uiState_,app_.mainWindow_.get()) || field==Field::KeystonePaused || field==Field::SuperResPerformanceOverride);
         QString unsupported=available?QString():QString("native_control_unavailable");
         if(group==ParameterGroup::Image && media && !SelectedMediaImageFieldAvailable(field,mediaGpu,portable)) {available=false;unsupported="selected_media_unsupported_effect";}
-        else if(group==ParameterGroup::Image && !media && field!=Field::DebugView && field!=Field::TextClarity && !IsUctControl(field) && !cuda && (!portable || IsSuperRes(field) || field==Field::KeystonePaused)) {available=false;unsupported="cuda_unavailable";}
+        else if(group==ParameterGroup::Image && !media && field!=Field::DebugView && field!=Field::TextClarity && !IsUctControl(field) && !cuda && !portable) {available=false;unsupported="cuda_unavailable";}
         if(field==Field::KeystonePaused && mediaGpu && (!app_.mediaGpuScene_ || !app_.mediaGpuScene_->SceneReady())) {
             available=false;unsupported="no_processed_frame";
         }
-        if(IsSuperRes(field)) {
+        if(IsSuperRes(field) && portable && field==Field::SuperResPerformanceOverride) {
+            available=false;unsupported="maxine_unavailable";
+        } else if(IsSuperRes(field) && !portable) {
 #if OKUFLOW_ENABLE_TEXT_SR
             if(!app_.mainWindow_ || !app_.mainWindow_->isMaxineRuntimeInstalled()) {available=false;unsupported="maxine_unavailable";}
 #else
@@ -522,11 +526,12 @@ QJsonObject AppControlTarget::QueryImageParameters(ToolId tool,const QJsonObject
         bool intent=ImageParameterEffectiveIntent(field,effectiveFields);
         if(TextHandler(field) && !IsSuperRes(field) && field!=Field::TextClarity && !master)inactive="text_clarity_disabled";
         if(IsSuperRes(field)) {
-            active=live && (media ? app_.mediaGpuScene_ && app_.mediaGpuScene_->IsSuperResActive()
+            active=portable ? bool(media ? app_.portablePresentedZoom_ : app_.portableCameraZoom_)
+                : live && (media ? app_.mediaGpuScene_ && app_.mediaGpuScene_->IsSuperResActive()
                                   : app_.cudaSurface_ && app_.cudaSurface_->IsSuperResActive());
             intent=enabled(Field::SuperResEnabled);
             if(field==Field::SuperResPrefer2x || field==Field::SuperResUltra1440p || field==Field::SuperResPerformanceOverride)intent&=enabled(field);
-            if(!active)inactive=(media ? app_.mediaGpuScene_ && app_.mediaGpuScene_->IsSuperResPerformanceLimited()
+            if(!active)inactive=!portable && (media ? app_.mediaGpuScene_ && app_.mediaGpuScene_->IsSuperResPerformanceLimited()
                                        : app_.cudaSurface_ && app_.cudaSurface_->IsSuperResPerformanceLimited())
                 ?"performance_limit":"super_resolution_inactive";
         }
@@ -537,6 +542,11 @@ QJsonObject AppControlTarget::QueryImageParameters(ToolId tool,const QJsonObject
         if(master && !adaptive && !ImageParameterEffectiveIntent(Field::SelectiveSharpen,fields) &&
             (field==Field::Hysteresis || field==Field::HysteresisStrength || field==Field::Sauvola ||
              field==Field::Softness || field==Field::Polarity || field==Field::Stroke))inactive="no_consumed_mask";
+        if(media && portable && !app_.mediaUctContinuousPlayback_ &&
+           (field==Field::Temporal || field==Field::TemporalAlpha || field==Field::Stabilization ||
+            field==Field::BumpHold || field==Field::Hysteresis || field==Field::HysteresisStrength)) {
+            active=false;inactive="standalone_frame";
+        }
         if(IsCustomComponent(field) && Value(fields,Field::Scheme)!="custom") {intent=false;inactive="custom_scheme_inactive";}
         if((field==Field::Scheme || IsCustomComponent(field)) && twoColor) {intent=false;inactive="two_color_text";}
         if(group==ParameterGroup::View || field==Field::DebugView) {
@@ -549,8 +559,7 @@ QJsonObject AppControlTarget::QueryImageParameters(ToolId tool,const QJsonObject
             const auto backend=controller?controller->BackendStatusSnapshot():uct::BackendStatus{};
             const bool gpuField=field==Field::UctGpuDetector || field==Field::UctGpuRecognizer;
             active=controller && controller->IsEnabled() && backend.state==uct::BackendState::kReady &&
-                (gpuField ? (backend.name.contains("TensorRT") || backend.name.contains("DirectML") ||
-                             backend.name.contains("Vulkan")) : backend.name.contains("ONNX CPU"));
+                (gpuField ? backend.usesGpu : backend.name.contains("ONNX CPU"));
             intent=true;inactive=active?QString():QString("uct_backend_inactive");
         }
         QJsonValue effective=requested.isBool()?QJsonValue(active && intent):active && intent?requested:QJsonValue(QJsonValue::Null);
@@ -665,9 +674,10 @@ bool AppControlTarget::ValidateImageParameterBatch(const ControlPlan& plan) cons
                 write.field==Field::CustomColorStops?"stops":"stepped";
             if(value[key]!=write.value)return false;
         } else if(write.field==Field::KeystonePaused || write.field==Field::SuperResPerformanceOverride) {
-            if(!write.value.isBool() || (app_.MediaViewSelected()
+            const bool portable = write.field==Field::KeystonePaused && app_.PortableCorrectionPipeline();
+            if(!write.value.isBool() || (!portable && (app_.MediaViewSelected()
                 ? !app_.SelectedMediaGpuProcessingAvailable()
-                : !app_.cudaSurface_ || !app_.cudaSurface_->IsValid()))return false;
+                : !app_.cudaSurface_ || !app_.cudaSurface_->IsValid())))return false;
             if(write.field==Field::KeystonePaused && write.value.toBool() && !Value(desired,Field::Keystone).toBool())return false;
             if(write.field==Field::SuperResPerformanceOverride && write.value.toBool() && !Value(desired,Field::SuperResEnabled).toBool())return false;
         } else if(!IsCustomComponent(write.field) && write.field!=Field::KeystonePaused && write.field!=Field::SuperResPerformanceOverride &&
@@ -748,16 +758,7 @@ std::optional<bool> AppControlTarget::ApplyImageParameter(const FieldWrite& writ
     if(write.field==Field::ZoomAmount) {app_.SetZoom(float(write.value.toDouble()),{},false);return true;}
     if(write.field==Field::CenterX) {app_.SetZoomCenter(float(write.value.toDouble()),app_.zoomCenterY_,true,true,false);return true;}
     if(write.field==Field::CenterY) {app_.SetZoomCenter(app_.zoomCenterX_,float(write.value.toDouble()),true,true,false);return true;}
-    if(write.field==Field::KeystonePaused) {
-        if(app_.MediaViewSelected()) {
-            if(!app_.SelectedMediaGpuProcessingAvailable() || !app_.mediaGpuScene_ || !app_.mediaGpuScene_->SceneReady())return false;
-            app_.mediaGpuScene_->SetKeystoneTrackingPaused(write.value.toBool());
-        } else {
-            if(!app_.cudaSurface_)return false;
-            app_.cudaSurface_->SetKeystoneTrackingPaused(write.value.toBool());
-        }
-        app_.UpdateKeystoneTrackingUi();return true;
-    }
+    if(write.field==Field::KeystonePaused) return app_.PauseCorrection(write.value.toBool());
     if(write.field==Field::SuperResPerformanceOverride) {
         if(!app_.mlTextSuperResolutionEnabled_ || (app_.MediaViewSelected()
             ? !app_.SelectedMediaGpuProcessingAvailable() : !app_.cudaSurface_))return false;

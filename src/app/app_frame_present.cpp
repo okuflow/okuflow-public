@@ -10,6 +10,7 @@ namespace {
 QString PortableName(const processing::PortablePipeline::Result& frame) {
     if (!frame.success) return {};
     switch (frame.backend) {
+    case ComputeBackend::Amd: return QStringLiteral("AMD HIP");
     case ComputeBackend::DirectX: return QStringLiteral("DirectCompute");
     case ComputeBackend::Vulkan: return QStringLiteral("Vulkan");
     default: return QStringLiteral("CPU");
@@ -95,6 +96,7 @@ bool OkuFlowApp::RunFrameTick(double elapsedSeconds) {
     if (!MediaViewSelected()) {
         mediaPresentedScenePixels_.reset();
         mediaPresentedAnalysisPixels_.reset();
+        portablePresentedZoom_.reset();
         mediaViewportAdmission_.displayed.reset();
     }
     if (MediaViewSelected() || (!LiveRecapActive() &&
@@ -361,7 +363,7 @@ void OkuFlowApp::BuildCompositeAndPresent(UINT width,
         if (raw.empty()) return;
         auto settings = BuildProcessingSettings(width, height, width, height, currentCameraFrameSequence_);
         const processing::PortablePipeline::Key key{cameraSessionId_, currentCameraFrameSequence_,
-            processing::AppearanceSignature(settings), width, height, rotationQuarterTurns_};
+            portableCamera_.Appearance(settings), width, height, rotationQuarterTurns_};
         // Move the original only after recording admission. A queued frame can
         // be replaced, so a photo remains pending until its exact scene presents.
         auto original = std::make_shared<CapturedFrame>();
@@ -380,7 +382,7 @@ void OkuFlowApp::BuildCompositeAndPresent(UINT width,
                 // Rapid adjustment supersedes every in-flight recipe. Show each
                 // finished scene under the recipe it was built with; its older
                 // provenance revokes recognized text and cannot confirm a control.
-                cpuSceneSuperseded_ = stamp.appearance != processing::AppearanceSignature(current);
+                cpuSceneSuperseded_ = stamp.appearance != portableCamera_.Appearance(current);
                 cpuSceneViewRecipe_ = recipe;
                 if (!result.success) {
                     // Failed effects show the image after geometry only.
@@ -390,7 +392,10 @@ void OkuFlowApp::BuildCompositeAndPresent(UINT width,
                 const auto name = PortableName(result);
                 const bool backendChanged = name != portableCameraName_;
                 portableCameraName_ = name;
+                portableCameraZoom_ = std::move(result.enlarged);
+                if (backendChanged) UpdateControlEnabledStates();
                 portableFocusScore_ = result.focusScore;
+                if (backendChanged || keystoneEnabled_) UpdateKeystoneTrackingUi();
                 cpuSceneBuffer_ = std::move(result.pixels);
                 cameraAnalysisPixels_ = std::move(result.analysis);
                 cpuSceneWidth_ = stamp.width;
@@ -418,6 +423,7 @@ void OkuFlowApp::BuildCompositeAndPresent(UINT width,
     }
     portableCamera_.Reset();
     portableCameraName_.clear();
+    portableCameraZoom_.reset();
     portableFocusScore_ = -1.0f;
     cameraAnalysisPixels_.clear();
     cpuSceneViewRecipe_ = {};
@@ -493,6 +499,7 @@ void OkuFlowApp::ExpireAnnotationReadback() {
 bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UINT height,
                                            UINT stride, std::uint64_t sourceEpoch,
                                            std::uint64_t frameSeq,
+                                           std::uint64_t requestGeneration, std::uint64_t archiveGeneration,
                                            const VideoPlaybackFrame* /*neighbor*/,
                                            std::int64_t pts100ns,
                                            bool continuousPlayback,
@@ -506,17 +513,23 @@ bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UIN
     const unsigned sceneWidth = (turns & 1) ? height : width;
     const unsigned sceneHeight = (turns & 1) ? width : height;
     auto settings = BuildProcessingSettings(sceneWidth, sceneHeight, sceneWidth, sceneHeight, frameSeq);
-    // A selected sample must not inherit motion or held pixels from another
-    // seek, page, or live acquisition. The view owns rotation and magnification.
-    settings.enableBumpHold = settings.enableStabilization = false;
-    settings.enableTemporalSmoothing = settings.enableTextHysteresis = false;
+    // The worker admits history only for forward playback in this exact
+    // decoder generation. A paused sample always renders on its own.
+    if (!continuousPlayback) {
+        settings.enableBumpHold = settings.enableStabilization = false;
+        settings.enableTemporalSmoothing = settings.enableTextHysteresis = false;
+    }
     std::array<std::uint64_t, 12> recipe{
         sourceEpoch, frameSeq, width, height, stride, static_cast<std::uint64_t>(turns),
-        processing::AppearanceSignature(settings), std::bit_cast<std::uint32_t>(contrast_),
+        portableMedia_.Appearance(settings), std::bit_cast<std::uint32_t>(contrast_),
         std::bit_cast<std::uint32_t>(brightness_), static_cast<std::uint64_t>(blackWhiteEnabled_),
         std::bit_cast<std::uint32_t>(blackWhiteThreshold_), static_cast<std::uint64_t>(colorTransform)};
+    // A seek or pause can reissue a sample with the same sequence number.
+    for (const auto id : {requestGeneration, archiveGeneration, std::uint64_t(continuousPlayback)})
+        recipe[6] = (recipe[6] ^ id) * 1099511628211ull;
     const bool changed = !mediaSceneCacheValid_ || !mediaScenePixels_ || recipe != mediaSceneRecipe_;
-    const processing::PortablePipeline::Key key{sourceEpoch, frameSeq, recipe[6], sceneWidth, sceneHeight, turns};
+    const processing::PortablePipeline::Key key{sourceEpoch, frameSeq, recipe[6], sceneWidth, sceneHeight, turns,
+        requestGeneration, archiveGeneration, pts100ns, true, continuousPlayback};
     const bool displayedAgain = mediaViewportAdmission_.displayed &&
         mediaViewportAdmission_.displayed->recipe == recipe && mediaPresentedScenePixels_;
     const bool needsWorker = changed && !displayedAgain && !mediaHoldBakedScene_ &&
@@ -537,6 +550,7 @@ bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UIN
     const auto showBackend = [this](const QString& name) {
         if (portableMediaName_ == name) return;
         portableMediaName_ = name;
+        UpdateControlEnabledStates();
         UpdateProcessingStatusLabel();
     };
     bool superseded = false; // showing an older recipe than the current request
@@ -556,6 +570,9 @@ bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UIN
             if (displayedAgain) {
                 prepared = mediaPresentedScenePixels_;
                 analysis = mediaPresentedAnalysisPixels_;
+                portableMediaZoom_ = portablePresentedZoom_;
+                portableMediaHeld_ = portablePresentedHeld_;
+                portableMediaComposite_ = portablePresentedComposite_;
             } else if (portableMediaReady_) {
                 superseded = portableMediaReady_->key != key;
                 recipe = portableMediaReadyRecipe_;
@@ -563,7 +580,11 @@ bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UIN
                 pixels->width = sceneWidth;
                 pixels->height = sceneHeight;
                 pixels->strideBytes = sceneWidth * 4;
+                portableMediaZoom_ = std::move(portableMediaReady_->enlarged);
                 showBackend(PortableName(*portableMediaReady_));
+                portableMediaHeld_ = portableMediaReady_->held || !portableMediaReady_->success;
+                portableMediaComposite_ = portableMediaReady_->composite;
+                UpdateKeystoneTrackingUi();
                 if (!portableMediaReady_->analysis.empty()) {
                     auto neutral = std::make_shared<uct::PixelBuffer>();
                     neutral->width = sceneWidth;
@@ -582,8 +603,13 @@ bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UIN
                                              0, 0, displayColorLut_, 1.0f, 0.0f);
                 if (!raw) return false;
                 if (!needsWorker) {
+                    // No worker sees this sample. End the previous run of
+                    // temporal effects even if the next sample re-enables them.
+                    portableMedia_.Reset();
                     // The worker reports CPU for an image without effects too.
                     if (!mediaHoldBakedScene_) showBackend(QStringLiteral("CPU"));
+                    portableMediaZoom_.reset();
+                    portableMediaHeld_ = portableMediaComposite_ = false;
                     prepared = std::move(raw);
                 } else {
                     portableMedia_.Submit(key, settings, std::move(raw->bytes),
@@ -628,7 +654,7 @@ bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UIN
             pipelineOrchestrator_->IsViewportDirty(), presenter_->NeedsScenePresent()) ||
             !lastAnnotationPresentation_ || presentationBuffer_.empty() ||
             presentationWidth_ != viewportStamp.width || presentationHeight_ != viewportStamp.height;
-        if (ultraClearText_ && !superseded && !continuousPlayback && !mediaHoldBakedScene_) {
+        if (ultraClearText_ && !superseded && !continuousPlayback && !mediaHoldBakedScene_ && !portableMediaHeld_) {
             if (changed || wasContinuousPlayback || ultraClearText_->HasAdvancingMediaScene() ||
                 !ultraClearText_->HasImmutableScene() ||
                 corroborationPolicy != mediaUctCorroborationPolicy_ ||
@@ -656,7 +682,9 @@ bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UIN
     const auto advancingReceipt = [&] {
         if (!ultraClearText_) return;
         ApplyUltraClearTextDisplayColors(colorTransform, settings.displayColorLutGeneration);
-        ultraClearText_->SetMediaOverlaySuppressed(false);
+        // A held or recovery picture cannot prove text for a new sample.
+        ultraClearText_->SetMediaOverlaySuppressed(portableMediaHeld_);
+        if (portableMediaHeld_) return;
         UctAdvancingMediaScene scene;
         scene.geometry.settings.sourceEpoch = sourceEpoch;
         scene.geometry.settings.rotationQuarterTurns = turns;
@@ -674,7 +702,7 @@ bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UIN
     const auto pausedReceipt = [&] {
         if (!ultraClearText_) return;
         ApplyUltraClearTextDisplayColors(mediaHoldBakedScene_ ? 0 : colorTransform, settings.displayColorLutGeneration);
-        if(mediaHoldBakedScene_){ultraClearText_->SetMediaOverlaySuppressed(true);return;}
+        if(mediaHoldBakedScene_ || portableMediaHeld_){ultraClearText_->SetMediaOverlaySuppressed(true);return;}
         ultraClearText_->SetMediaOverlaySuppressed(false);
         if (pausedScene) {
             ultraClearText_->SetImmutableScene(std::move(*pausedScene));
@@ -704,6 +732,9 @@ bool OkuFlowApp::PresentSelectedMediaPixels(const uint8_t* data, UINT width, UIN
         mediaViewportAdmission_.Presented(viewportStamp);
         mediaPresentedScenePixels_ = mediaScenePixels_;
         mediaPresentedAnalysisPixels_ = mediaAnalysisPixels_;
+        portablePresentedZoom_ = portableMediaZoom_;
+        portablePresentedHeld_ = portableMediaHeld_;
+        portablePresentedComposite_ = portableMediaComposite_;
         mediaPresentedWithCuda_ = mediaSuperResPresented_ = false;
         if (superseded) {
             // Keep the view moving, but grant this older recipe no recognized
@@ -785,18 +816,23 @@ void OkuFlowApp::PresentFitted(const uint8_t* data,
     const UINT srcStride = srcWidth * 4;
     const UINT dstStride = mapping.targetWidth * 4;
 
+    const auto& zoom = selectedMedia ? portableMediaZoom_ : portableCameraZoom_;
+    const auto* display = zoom ? zoom->pixels.data() : data;
+    const unsigned displayWidth = zoom ? zoom->width : srcWidth;
+    const unsigned displayHeight = zoom ? zoom->height : srcHeight;
+    const float scaleX = float(displayWidth) / srcWidth, scaleY = float(displayHeight) / srcHeight;
     for (UINT y = 0; y < mapping.activeHeight; ++y) {
         const float sampleY = mapping.startY + static_cast<float>(y) * mapping.stepY;
-        int srcYIndex = static_cast<int>(std::lroundf(sampleY));
-        srcYIndex = std::clamp(srcYIndex, 0, static_cast<int>(srcHeight) - 1);
+        int srcYIndex = static_cast<int>(std::lroundf(zoom ? (sampleY + .5f)*scaleY - .5f : sampleY));
+        srcYIndex = std::clamp(srcYIndex, 0, static_cast<int>(displayHeight) - 1);
         uint8_t* dstRow = presentationBuffer_.data() +
                           (static_cast<size_t>(mapping.offsetY + y) * dstStride) +
                           mapping.offsetX * 4;
-        const uint8_t* srcRow = data + static_cast<size_t>(srcYIndex) * srcStride;
+        const uint8_t* srcRow = display + static_cast<size_t>(srcYIndex) * displayWidth * 4;
         for (UINT x = 0; x < mapping.activeWidth; ++x) {
             const float sampleX = mapping.startX + static_cast<float>(x) * mapping.stepX;
-            int srcXIndex = static_cast<int>(std::lroundf(sampleX));
-            srcXIndex = std::clamp(srcXIndex, 0, static_cast<int>(srcWidth) - 1);
+            int srcXIndex = static_cast<int>(std::lroundf(zoom ? (sampleX + .5f)*scaleX - .5f : sampleX));
+            srcXIndex = std::clamp(srcXIndex, 0, static_cast<int>(displayWidth) - 1);
             const uint8_t* srcPixel = srcRow + srcXIndex * 4;
             uint8_t* dstPixel = dstRow + x * 4;
             dstPixel[0] = srcPixel[0];
@@ -920,6 +956,8 @@ void OkuFlowApp::PresentFitted(const uint8_t* data,
         context.geometry.sceneHeight = srcHeight;
         context.requested = context.geometry.settings;
         context.frameSeq = mediaSceneRecipe_[1];
+        context.compositeFrames = portableMediaComposite_;
+        context.heldFrames = portableMediaHeld_;
         context.transform = transform;
         context.viewportWidth = mapping.targetWidth;
         context.viewportHeight = mapping.targetHeight;

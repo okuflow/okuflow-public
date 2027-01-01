@@ -298,7 +298,11 @@ private:
     void RemoveNoteImage(const QString& path);
     bool AppendNoteHtmlSection(const QString& heading,
                                const QString& contentHtml,
-                               const NoteSectionMetadata& metadata = {});
+                               const NoteSectionMetadata& metadata);
+    // Construct the nested type in a complete-class context (also valid on clang-cl).
+    bool AppendNoteHtmlSection(const QString& heading, const QString& contentHtml) {
+        return AppendNoteHtmlSection(heading, contentHtml, {});
+    }
     void SpeakText(const QString& text);
     void StopSpeech();
     bool SelectVoiceForResponseLanguage(bool notifyMissing);

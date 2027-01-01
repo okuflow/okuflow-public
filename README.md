@@ -123,7 +123,7 @@ You need three things:
    - **Portable ZIP**. Extract the complete [portable ZIP](https://github.com/Cem-Kaya/okuflow-public/releases/download/v0.4.4/OkuFlow-0.4.4-windows-x64.zip) and run `oku_flow.exe`. Keep its adjacent runtime files together.
 
 2. **A compatible camera.** Use a USB or document camera with Windows Media Foundation support, or the optional Android companion described below.
-3. **Graphics support.** A compatible NVIDIA card can use CUDA and TensorRT. Other Windows GPUs can accelerate image effects with DirectCompute or Vulkan. Ultra Clear Text tries DirectML, then Vulkan with the included medium models. A CPU fallback keeps both features available when GPU processing fails, though it can be slower. The viewer still needs Direct3D 12. NVIDIA Super Resolution requires the optional NVIDIA runtime.
+3. **Graphics support.** A compatible NVIDIA card can use CUDA and TensorRT. Other Windows GPUs can accelerate image effects with DirectCompute or Vulkan. Ultra Clear Text tries DirectML, then Vulkan with the included medium models. A CPU fallback keeps both features available when GPU processing fails, though it can be slower. The viewer still needs Direct3D 12. Enhanced zoom improves magnified views on the portable backends. NVIDIA Super Resolution requires the optional NVIDIA runtime. Release builds also support native Radeon HIP effects and text recognition when the AMD display driver provides HIP.
 
 **v0.4.4 is an unsigned preview.** Windows SmartScreen may say "Windows protected your PC"; select **More info**, then **Run anyway**. Check the [release notes and known issues](https://github.com/Cem-Kaya/okuflow-public/releases/tag/v0.4.4) before installing. Development documentation may describe changes newer than this download.
 

@@ -396,6 +396,10 @@
             <translation>উজ্জ্বল আলোর ঝলক কমান</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>উন্নত জুম</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

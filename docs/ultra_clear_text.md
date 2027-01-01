@@ -165,7 +165,7 @@ development provenance; the linked current policy governs ordinary app setup.
 ### PaddleOCR development backend (2026-10-18)
 
 Supported NVIDIA systems retain TensorRT priority. When that path is
-unavailable, UCT tries DirectML, Vulkan with the exact medium pair, ONNX
+unavailable, UCT tries [native AMD HIP](uct_amd.md), DirectML, Vulkan with the exact medium pair, ONNX
 Runtime CPU, and finally Windows OCR. GPU and CPU preferences are independent
 and both default to medium. Windows OCR can cover TensorRT preparation.
 Unavailable providers retire for the recognition session. Copy and input

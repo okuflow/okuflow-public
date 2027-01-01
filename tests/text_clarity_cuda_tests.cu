@@ -1,3 +1,4 @@
+#include "cuda_test_device.hpp"
 #include "okuflow/cuda/cuda_kernels.hpp"
 
 #include <cuda_runtime.h>
@@ -707,11 +708,7 @@ void ClaheBordersAndLocalMeanParity()
 
 int main()
 {
-    int devices = 0;
-    if (cudaGetDeviceCount(&devices) != cudaSuccess || devices == 0) {
-        std::cout << "No CUDA device; Text Clarity CUDA test skipped.\n";
-        return 77;
-    }
+    if (const int result = CheckCudaTestDevice()) return result;
     try {
         OpaqueAlphaPreservesRgbAndGuards();
         GlareOnlyLeavesOrdinaryPixelsUnchanged();

@@ -58,15 +58,6 @@ struct FenceSyncParams {
     ID3D12Fence* presentationFence{nullptr};
 };
 
-struct KeystoneTrackingState {
-    bool paused{false};
-    bool canStepBack{false};
-    bool canStepForward{false};
-    bool stepPending{false};
-    int position{0};
-    int count{0};
-};
-
 struct SuperResRoiMetadata {
     bool valid{false};
     std::uint64_t generation{};

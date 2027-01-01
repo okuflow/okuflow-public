@@ -19,9 +19,12 @@ function Assert-Cleanup([bool]$Condition, [string]$Message) {
 # descendant remains Unknown. Never assume that launch count is Job membership.
 function Get-FixtureJobSnapshot([IntPtr]$Job, [uint32[]]$Seed) {
     $until = $clock.ElapsedMilliseconds + 5000
-    $current = Get-OwnedBuildJobMembers -Job $Job -ProcessIds $Seed
     do {
-        $ids = @($current.NativeSnapshot.Members | ForEach-Object ProcessId)
+        # Capture includes every requested PID even after exit. Rediscover the
+        # kernel membership on each retry so a short-lived console host can
+        # disappear. The fixture children must still be present and verified.
+        $live = Get-OwnedBuildJobMembers -Job $Job -ProcessIds @()
+        $ids = @(@($Seed) + @($live.NativeSnapshot.Members | ForEach-Object ProcessId) | Sort-Object -Unique)
         $current = Get-OwnedBuildJobMembers -Job $Job -ProcessIds $ids
         if ($current.SnapshotVerified) { return $current }
         [Threading.Thread]::Sleep(25)

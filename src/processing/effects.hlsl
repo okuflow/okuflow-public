@@ -1,5 +1,5 @@
-// Portable image effects: one compute shader for DirectCompute (cs_5_0) and
-// Vulkan (glslc). effects.cpp builds the passes and holds the CPU equivalent;
+// Shared image passes for HIP, DirectCompute (cs_5_0) and Vulkan (glslc).
+// effects.cpp builds the passes and holds the CPU equivalent.
 // keep its Op, Flag and word constants in step with this file.
 //
 // A pixel is packed BGRA8. Inside a multi-pass effect the top byte carries an
@@ -10,10 +10,12 @@
 // Sharpening is adapted from the MIT-licensed references under third_party/:
 // AMD FidelityFX FSR 1.0.2 RCAS and NVIDIA Image Scaling 1.0.3.
 
+#ifndef OKUFLOW_HIP_SHADER
 StructuredBuffer<uint> source : register(t0);
 StructuredBuffer<uint> history : register(t1);
 RWStructuredBuffer<uint> target : register(u2);
 cbuffer Parameters : register(b3) { uint4 params[96]; };
+#endif
 
 // params as words: 0 width, 1 height, 2 operation, 3 flags, 4.. arguments,
 // 64.. table (320 words).
@@ -28,6 +30,7 @@ static const uint kTextSharpen = 7;
 static const uint kClahe = 8;
 static const uint kNis = 9;
 static const uint kRcas = 10;
+static const uint kEnlarge = 11;
 
 static const uint kTable = 64;
 static const uint kToneLow = 320;
@@ -44,7 +47,7 @@ int Radius() { return int(params[1].x); }
 
 uint4 Unpack(uint pixel) { return uint4(pixel, pixel >> 8, pixel >> 16, pixel >> 24) & 255; }
 uint Pack(uint3 bgr, uint top) { return bgr.x | (bgr.y << 8) | (bgr.z << 16) | (top << 24); }
-uint3 Round(float3 value) { return uint3(clamp(value, 0.0, 255.0) + 0.5); }
+uint3 Round(float3 value) { return uint3(clamp(value, 0.0f, 255.0f) + 0.5f); }
 
 uint Index(int2 position)
 {
@@ -84,7 +87,7 @@ uint PointStage(int2 id)
         const uint3 previous = Unpack(history[Index(id)]).xyz;
         const uint3 blended = (weight * color + (65536 - weight) * previous + 32768) >> 16;
         // Byte history would stall short of the target; always advance a level.
-        const int3 advance = sign(int3(color) - int3(previous)) * int3(blended == previous);
+        const int3 advance = sign(int3(color) - int3(previous)) * (int3(1, 1, 1) & int3(blended == previous));
         color = weight > 0 ? uint3(int3(blended) + advance) : previous;
         alpha = 255;
     }
@@ -101,7 +104,9 @@ uint PointStage(int2 id)
 
 // ---- Separable Gaussian: each group shares one fetch per covered pixel ----
 
+#ifndef OKUFLOW_HIP_SHADER
 groupshared uint blurLines[1856]; // kBlurLine * kGroup
+#endif
 
 uint Blur(int2 id, int2 local)
 {
@@ -132,9 +137,11 @@ uint Blur(int2 id, int2 local)
 // The windows of one 16-pixel line share a core of 2r-14 samples. Threads split
 // that core and the two 15-sample ends, so cost per pixel is about r/8 loads.
 
+#ifndef OKUFLOW_HIP_SHADER
 groupshared uint2 boxCore[256];
 groupshared uint2 boxLeft[256];
 groupshared uint2 boxRight[256];
+#endif
 
 // Value and square of rounded luma, or of the auxiliary byte.
 uint2 BoxSample(int2 position, bool auxiliary)
@@ -189,11 +196,11 @@ uint BoxHorizontal(int2 id, int2 local)
 {
     BoxPrepare(id, local, false);
     const uint2 sum = BoxSum(local.x, local.y);
-    const uint count = max(BoxCount(id.x, Size().x), 1);
+    const uint count = max(BoxCount(id.x, Size().x), 1u);
     uint auxiliary = (sum.x + count / 2) / count;
     if (Flag(1) && (id.x & 1) != 0) {
         const uint scatter = count * sum.y - sum.x * sum.x;
-        auxiliary = min(uint(2.0 * sqrt(float(scatter)) / float(count) + 0.5), 255);
+        auxiliary = min(uint(2.0f * sqrt(float(scatter)) / float(count) + 0.5f), 255u);
     }
     return (Load(id) & 0xffffff) | (auxiliary << 24);
 }
@@ -203,17 +210,17 @@ uint BoxHorizontal(int2 id, int2 local)
 uint Flatten(int2 id, int2 local)
 {
     BoxPrepare(id, local, true);
-    const float count = float(max(BoxCount(id.y, Size().y), 1));
-    const float background = float(BoxSum(local.y, local.x).x) / (255.0 * count);
+    const float count = float(max(BoxCount(id.y, Size().y), 1u));
+    const float background = float(BoxSum(local.y, local.x).x) / (255.0f * count);
     const uint3 color = Unpack(Load(id)).xyz;
-    const float luma = float(Luma1000(color)) / 255000.0;
+    const float luma = float(Luma1000(color)) / 255000.0f;
 
     float corrected = saturate(luma + Real(6) * (Real(5) - background));
-    if (luma > 0.94 && background < 0.91) {
-        const float glare = saturate((luma - 0.94) / 0.06) * Real(7);
-        corrected += glare * (min(background + 0.08, 0.94) - corrected);
+    if (luma > 0.94f && background < 0.91f) {
+        const float glare = saturate((luma - 0.94f) / 0.06f) * Real(7);
+        corrected += glare * (min(background + 0.08f, 0.94f) - corrected);
     }
-    return Pack(Round(float3(color) + (corrected - luma) * 255.0), 255);
+    return Pack(Round(float3(color) + (corrected - luma) * 255.0f), 255);
 }
 
 // Sauvola ink. Total variance = variance of row means + mean of row variances.
@@ -222,21 +229,21 @@ uint InkMask(int2 id, int2 local)
     BoxPrepare(id, local, true);
     const uint2 means = BoxSum(local.y, local.x & ~1);
     const uint2 spreads = BoxSum(local.y, local.x | 1);
-    const uint count = max(BoxCount(id.y, Size().y), 1);
+    const uint count = max(BoxCount(id.y, Size().y), 1u);
     const float samples = float(count);
     const float variance = float(count * means.y - means.x * means.x) / (samples * samples) +
-                           float(spreads.y) / (4.0 * samples);
+                           float(spreads.y) / (4.0f * samples);
     const uint pixel = Load(id);
-    float luma = float(Luma1000(Unpack(pixel).xyz)) / 255000.0;
-    float mean = float(means.x) / (255.0 * samples);
+    float luma = float(Luma1000(Unpack(pixel).xyz)) / 255000.0f;
+    float mean = float(means.x) / (255.0f * samples);
     if (Flag(1)) { // Light text: treat the inverted image as dark ink.
-        luma = 1.0 - luma;
-        mean = 1.0 - mean;
+        luma = 1.0f - luma;
+        mean = 1.0f - mean;
     }
-    const float threshold = mean * (1.0 + Real(5) * (sqrt(variance) / 127.5 - 1.0));
-    const float edge = saturate((luma - threshold + Real(6)) / (2.0 * Real(6)));
-    const float ink = 1.0 - edge * edge * (3.0 - 2.0 * edge);
-    return (pixel & 0xffffff) | (uint(ink * 255.0 + 0.5) << 24);
+    const float threshold = mean * (1.0f + Real(5) * (sqrt(variance) / 127.5f - 1.0f));
+    const float edge = saturate((luma - threshold + Real(6)) / (2.0f * Real(6)));
+    const float ink = 1.0f - edge * edge * (3.0f - 2.0f * edge);
+    return (pixel & 0xffffff) | (uint(ink * 255.0f + 0.5f) << 24);
 }
 
 uint InkComposite(int2 id)
@@ -250,17 +257,13 @@ uint InkComposite(int2 id)
             ink = dilate ? max(ink, value) : min(ink, value);
         }
     }
-    if (Flag(2) && abs(float(ink) / 255.0 - 0.5) < Real(7)) {
-        // The previous output lies on the line between the displayed text
-        // colors, so projecting onto it recovers the previous ink.
-        const float3 paper = float3(Unpack(Word(9)).xyz);
-        const float3 span = float3(Unpack(Word(8)).xyz) - paper;
-        const float3 previous = float3(Unpack(history[Index(id)]).xyz) - paper;
-        ink = uint(saturate(dot(previous, span) / dot(span, span)) * 255.0 + 0.5);
+    if (Flag(2) && abs(float(ink) / 255.0f - 0.5f) < Real(7)) {
+        ink = history[Index(id)] >> 24;
     }
+    if (Flag(4)) return (Load(id) & 0xffffff) | (ink << 24);
     const uint3 foreground = Unpack(Word(5)).xyz;
     const uint3 background = Unpack(Word(6)).xyz;
-    return Pack((foreground * ink + background * (255 - ink) + 127) / 255, 255);
+    return Pack((foreground * ink + background * (255 - ink) + 127) / 255, Flag(8) ? ink : 255);
 }
 
 // Edge-preserving denoise ahead of TextSharpen; keeps the ink byte.
@@ -269,14 +272,14 @@ uint Bilateral(int2 id)
     const uint pixel = Load(id);
     const float3 center = float3(Unpack(pixel).xyz);
     float3 sum = center;
-    float weights = 1.0;
+    float weights = 1.0f;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             if (x == 0 && y == 0) continue;
             const float3 color = float3(Unpack(Load(id + int2(x, y))).xyz);
             const float3 difference = color - center;
-            const float weight = (x == 0 || y == 0 ? 0.78 : 0.61) *
-                                 exp(-dot(difference, difference) / 2352.0);
+            const float weight = (x == 0 || y == 0 ? 0.78f : 0.61f) *
+                                 exp(-dot(difference, difference) / 2352.0f);
             sum += color * weight;
             weights += weight;
         }
@@ -299,19 +302,19 @@ uint TextSharpen(int2 id)
     }
     const float3 center = float3(Unpack(Load(id)).xyz);
     float amount = Real(5);
-    if (Flag(1)) amount *= float(high - low) / 255.0;
-    const float3 detail = (center - float3(sum) / 9.0) * amount;
-    return Pack(Round(center + clamp(detail, -28.0, 28.0)), 255);
+    if (Flag(1)) amount *= float(high - low) / 255.0f;
+    const float3 detail = (center - float3(sum) / 9.0f) * amount;
+    return Pack(Round(center + clamp(detail, -28.0f, 28.0f)), 255);
 }
 
 // ---- CLAHE: 8x8 tile curves, 16 linear segments, 10-bit interior knots ----
 
 float ClaheKnot(uint tile, uint knot)
 {
-    if (knot == 0) return 0.0;
-    if (knot == 16) return 1.0;
+    if (knot == 0) return 0.0f;
+    if (knot == 16) return 1.0f;
     const uint index = tile * 15 + knot - 1;
-    return float((Word(kTable + index / 3) >> ((index % 3) * 10)) & 1023) / 1023.0;
+    return float((Word(kTable + index / 3) >> ((index % 3) * 10)) & 1023) / 1023.0f;
 }
 
 float ClaheCurve(int2 tile, uint segment, float fraction)
@@ -323,12 +326,12 @@ float ClaheCurve(int2 tile, uint segment, float fraction)
 uint Clahe(int2 id)
 {
     const uint3 color = Unpack(Load(id)).xyz;
-    const float luma = float(Luma1000(color)) / 1000.0;
-    const float level = (luma + 1.0) / 16.0;
-    const uint segment = min(uint(level), 15);
+    const float luma = float(Luma1000(color)) / 1000.0f;
+    const float level = (luma + 1.0f) / 16.0f;
+    const uint segment = min(uint(level), 15u);
     const float fraction = level - float(segment);
 
-    const float2 grid = (float2(id) + 0.5) * 8.0 / float2(Size()) - 0.5;
+    const float2 grid = (float2(id) + 0.5f) * 8.0f / float2(Size()) - 0.5f;
     const float2 blend = grid - floor(grid);
     const int2 low = clamp(int2(floor(grid)), 0, 7);
     const int2 high = clamp(int2(floor(grid)) + 1, 0, 7);
@@ -337,14 +340,14 @@ uint Clahe(int2 id)
                   ClaheCurve(int2(high.x, low.y), segment, fraction), blend.x),
              lerp(ClaheCurve(int2(low.x, high.y), segment, fraction),
                   ClaheCurve(high, segment, fraction), blend.x), blend.y);
-    return Pack(Round(float3(color) + mapped * 255.0 - luma), 255);
+    return Pack(Round(float3(color) + mapped * 255.0f - luma), 255);
 }
 
 // ---- Spatial sharpening at native scale ----
 
 // Rec. 709 luma in units of 1/2550000: whole numbers, so gradients are exact
 // and every backend resolves equal gradients to the same edge direction.
-static const float kNisUnit = 2550000.0;
+#define kNisUnit 2550000.0f
 
 float NisLuma(int2 position)
 {
@@ -361,14 +364,14 @@ float NisUnsharp(float a, float b, float center, float d, float e)
     center /= kNisUnit;
     d /= kNisUnit;
     e /= kNisUnit;
-    const float falloff = 1.0 - saturate((center - Real(11)) * Real(12));
+    const float falloff = 1.0f - saturate((center - Real(11)) * Real(12));
     const float limit = (falloff * Real(16) + Real(15)) * center;
     const float unsharp = clamp((Real(17) * (b + d) + Real(18) * center) *
                                 (falloff * Real(14) + Real(13)), -limit, limit);
     const float before = max(max(a, b), center) - min(min(a, b), center);
     const float after = max(max(d, e), center) - min(min(d, e), center);
     const float ratio = max(before, after) / (min(before, after) + Real(10));
-    return unsharp * (1.0 - saturate((ratio - Real(7)) * Real(8))) * Real(9);
+    return unsharp * (1.0f - saturate((ratio - Real(7)) * Real(8))) * Real(9);
 }
 
 uint Nis(int2 id)
@@ -394,53 +397,93 @@ uint Nis(int2 id)
                              straight > min(g45, g135);
     const bool useDiagonal = diagonal > min(g45, g135) * Real(5) && diagonal > threshold &&
                              diagonal > min(g0, g90);
-    const float share = useStraight && useDiagonal ? straight / (straight + diagonal) : 1.0;
+    const float share = useStraight && useDiagonal ? straight / (straight + diagonal) : 1.0f;
 
-    float correction = 0.0;
+    float correction = 0.0f;
     if (useStraight) {
         correction += share * (straight == g0
             ? NisUnsharp(NisLuma(id + int2(0, -2)), n, c, s, NisLuma(id + int2(0, 2)))
             : NisUnsharp(NisLuma(id + int2(-2, 0)), w, c, e, NisLuma(id + int2(2, 0))));
     }
     if (useDiagonal) {
-        correction += (useStraight ? 1.0 - share : 1.0) * (diagonal == g45
-            ? NisUnsharp(nw, (w + n) * 0.5, c, (s + e) * 0.5, se)
-            : NisUnsharp(sw, (s + w) * 0.5, c, (e + n) * 0.5, ne));
+        correction += (useStraight ? 1.0f - share : 1.0f) * (diagonal == g45
+            ? NisUnsharp(nw, (w + n) * 0.5f, c, (s + e) * 0.5f, se)
+            : NisUnsharp(sw, (s + w) * 0.5f, c, (e + n) * 0.5f, ne));
     }
-    return Pack(Round(float3(Unpack(Load(id)).xyz) + correction * 255.0), 255);
+    return Pack(Round(float3(Unpack(Load(id)).xyz) + correction * 255.0f), 255);
 }
 
 float SafeReciprocal(float value)
 {
-    return 1.0 / (abs(value) < 1.0e-8 ? (value < 0.0 ? -1.0e-8 : 1.0e-8) : value);
+    return 1.0f / (abs(value) < 1.0e-8f ? (value < 0.0f ? -1.0e-8f : 1.0e-8f) : value);
 }
 
 float RcasLobe(float low, float high, float center)
 {
-    return max(-min(low, center) * SafeReciprocal(4.0 * high),
-               (1.0 - max(high, center)) * SafeReciprocal(4.0 * low - 4.0));
+    return max(-min(low, center) * SafeReciprocal(4.0f * high),
+               (1.0f - max(high, center)) * SafeReciprocal(4.0f * low - 4.0f));
 }
 
 uint Rcas(int2 id)
 {
-    const float3 n = float3(Unpack(Load(id + int2(0, -1))).xyz) / 255.0;
-    const float3 w = float3(Unpack(Load(id + int2(-1, 0))).xyz) / 255.0;
-    const float3 c = float3(Unpack(Load(id)).xyz) / 255.0;
-    const float3 e = float3(Unpack(Load(id + int2(1, 0))).xyz) / 255.0;
-    const float3 s = float3(Unpack(Load(id + int2(0, 1))).xyz) / 255.0;
+    const float3 n = float3(Unpack(Load(id + int2(0, -1))).xyz) / 255.0f;
+    const float3 w = float3(Unpack(Load(id + int2(-1, 0))).xyz) / 255.0f;
+    const float3 c = float3(Unpack(Load(id)).xyz) / 255.0f;
+    const float3 e = float3(Unpack(Load(id + int2(1, 0))).xyz) / 255.0f;
+    const float3 s = float3(Unpack(Load(id + int2(0, 1))).xyz) / 255.0f;
     const float3 low = min(min(n, w), min(e, s));
     const float3 high = max(max(n, w), max(e, s));
     float lobe = max(RcasLobe(low.x, high.x, c.x),
                      max(RcasLobe(low.y, high.y, c.y), RcasLobe(low.z, high.z, c.z)));
-    lobe = clamp(lobe, -0.1875, 0.0) * Real(5);
-    return Pack(Round((c + (n + w + e + s) * lobe) / (4.0 * lobe + 1.0) * 255.0), 255);
+    lobe = clamp(lobe, -0.1875f, 0.0f) * Real(5);
+    return Pack(Round((c + (n + w + e + s) * lobe) / (4.0f * lobe + 1.0f) * 255.0f), 255);
 }
 
+// Cubic interpolation at pixel centers. Stronger negative lobes preserve
+// fine strokes. Clamp to the central four pixels to prevent ringing from
+// creating a new light or dark edge on high-contrast text.
+float4 CubicWeights(float t)
+{
+    const float a = Real(6);
+    const float u = 1.0f - t;
+    return float4(-a*t*u*u, 1.0f - (3.0f-a)*t*t + (2.0f-a)*t*t*t,
+                  1.0f - (3.0f-a)*u*u + (2.0f-a)*u*u*u, -a*u*t*t);
+}
+
+uint Enlarge(int2 id)
+{
+    const int2 extent = int2(int(Word(4)), int(Word(5)));
+    const float2 at = (float2(id) + 0.5f)*float2(extent)/float2(Size()) - 0.5f;
+    const int2 base = int2(floor(at));
+    const float4 wx = CubicWeights(at.x - float(base.x));
+    const float4 wy = CubicWeights(at.y - float(base.y));
+    float3 sum = float3(0, 0, 0);
+    float3 low = float3(255, 255, 255);
+    float3 high = sum;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            const int2 pos = clamp(base + int2(x-1, y-1), int2(0, 0), extent-1);
+            const float3 value = float3(Unpack(source[pos.y*extent.x + pos.x]).xyz);
+            if (x >= 1 && x <= 2 && y >= 1 && y <= 2) {
+                low = min(low, value);
+                high = max(high, value);
+            }
+            sum += (wx[x]*wy[y])*value;
+        }
+    }
+    return Pack(Round(clamp(sum, low, high)), 255);
+}
+
+#ifdef OKUFLOW_HIP_SHADER
+void Run(int2 id, int2 local)
+{
+#else
 [numthreads(16, 16, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID, uint3 groupThreadId : SV_GroupThreadID)
 {
     const int2 id = int2(dispatchId.xy);
     const int2 local = int2(groupThreadId.xy);
+#endif
     uint result = 0;
     // Threads outside the image still take part in the shared line fetches.
     switch (params[0].z) {
@@ -454,8 +497,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID, uint3 groupThreadId : SV_Group
     case kTextSharpen: result = TextSharpen(id); break;
     case kClahe: result = Clahe(id); break;
     case kNis: result = Nis(id); break;
+    case kEnlarge: result = Enlarge(id); break;
     case kRcas: result = Rcas(id); break;
     default: result = Load(id); break;
     }
+    if (Flag(0x80000000u)) result = (result & 0xffffff) | (Load(id) & 0xff000000);
     if (all(id < Size())) target[Index(id)] = result;
 }

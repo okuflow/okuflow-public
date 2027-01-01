@@ -9,11 +9,15 @@ param(
     # The public repository holds a filtered copy of this source with its own
     # commits. Name the public commit that matches the commit being built.
     [ValidatePattern('^[0-9a-f]{40}$')][string]$PublicSourceCommit,
+    [switch]$PrepareDraft,
     [switch]$Publish
 )
 . (Join-Path $PSScriptRoot 'windows-installer/common.ps1')
 . (Join-Path $PSScriptRoot 'windows-installer/publication_time.ps1')
 . (Join-Path $PSScriptRoot 'windows-installer/update_acceptance.ps1')
+. (Join-Path $PSScriptRoot 'windows-installer/github_draft.ps1')
+if ($PrepareDraft -and $Publish) { throw 'Choose either -PrepareDraft or -Publish.' }
+$upload = $PrepareDraft -or $Publish
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $notes = (Resolve-Path -LiteralPath $NotesFile).Path
 $tag = "v$Version"
@@ -21,10 +25,11 @@ $parsedVersion = [version]$Version
 if ($parsedVersion.Major -gt 255 -or $parsedVersion.Minor -gt 255 -or $parsedVersion.Build -gt 65535) { throw 'Version exceeds MSI field limits.' }
 if ($env:OKUFLOW_AGENT_EXCLUDE_GUI -eq '1' -or $env:OKUFLOW_SKIP_BUNDLE_TESTS -eq '1') { throw 'Release automation refuses excluded GUI or bypassed bundle tests.' }
 if ($env:OKUFLOW_ENABLE_CUDA -and $env:OKUFLOW_ENABLE_CUDA -ne 'ON') { throw 'Shipping releases require CUDA enabled.' }
+if ($env:OKUFLOW_ENABLE_TEXT_SR -and $env:OKUFLOW_ENABLE_TEXT_SR -ne 'ON') { throw 'Shipping releases require Text SR enabled.' }
 if (-not $AllowUnsignedPreview -and -not $env:OKUFLOW_SIGN_CERT_SHA1) { throw 'Supply a trusted signing identity or explicitly choose -AllowUnsignedPreview.' }
-if ($Publish -and -not $PreviousInstallerPath) { throw 'Publication requires a previous installer for disposable-VM upgrade/uninstall acceptance.' }
-if ($Publish -and -not $PublicSourceCommit) { throw 'Publication requires -PublicSourceCommit, the public commit that matches this source.' }
-$publicRepository = 'Cem-Kaya/okuflow-public'
+if ($upload -and -not $PreviousInstallerPath) { throw 'Publication requires a previous installer for disposable-VM upgrade/uninstall acceptance.' }
+if ($upload -and -not $PublicSourceCommit) { throw 'Publication requires -PublicSourceCommit, the public commit that matches this source.' }
+$publicRepository = $script:OkuFlowGitHubRepository
 $publicUrl = "https://github.com/$publicRepository.git"
 # Paths the public copy may leave out or word differently: notes, plans,
 # private test fixtures, the opt-in benchmarks and documentation that
@@ -74,7 +79,7 @@ Write-Output "In-app update acceptance from $($updateAcceptance.record.testedUtc
 $remoteTag = @(& git -C $repository ls-remote --tags origin "refs/tags/$tag")
 if ($LASTEXITCODE -ne 0) { throw 'Cannot check remote version immutability.' }
 if ($remoteTag.Count) { throw "Remote $tag already exists; choose a new version." }
-if ($Publish) {
+if ($upload) {
     & gh auth status
     if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI authentication is required.' }
 }
@@ -92,9 +97,19 @@ try {
     $bundleScript = Join-Path $PSScriptRoot 'build_release_bundle.bat'
     # The tracked batch owns staging and its locked-bundle fallback. Only tool
     # invocations cross into cmd; no generated filesystem commands are used.
-    & $env:ComSpec /d /s /c "call `"$vsDevCmd`" -arch=x64 -host_arch=x64 && call `"$bundleScript`"" 2>&1 |
-        Tee-Object -FilePath (Join-Path $work 'bundle.log')
-    if ($LASTEXITCODE -ne 0) { throw 'Shipping bundle gate/deployment failed; no release published.' }
+    $reportPath = Join-Path $work 'release-tests.json'
+    $previousReport = $env:OKUFLOW_RELEASE_TEST_REPORT
+    try {
+        $env:OKUFLOW_RELEASE_TEST_REPORT = $reportPath
+        & $env:ComSpec /d /s /c "call `"$vsDevCmd`" -arch=x64 -host_arch=x64 && call `"$bundleScript`"" 2>&1 |
+            Tee-Object -FilePath (Join-Path $work 'bundle.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Shipping bundle gate/deployment failed; no release published.' }
+    } finally {
+        $env:OKUFLOW_RELEASE_TEST_REPORT = $previousReport
+    }
+    $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
+    if ($report.profile -cne 'windows-release' -or $report.state -cne 'Passed') { throw 'Missing successful universal bundle gate.' }
+    $unavailable = @($report.cases | Where-Object state -CEQ 'Unavailable' | ForEach-Object name)
     [void](Assert-CleanSource)
     $bundle = @('OkuFlow', 'OkuFlow2') | ForEach-Object {
         $path = Join-Path $repository "dist/$_"
@@ -142,23 +157,47 @@ try {
     $trust = if ($AllowUnsignedPreview) { $title += ' (unsigned preview)'; 'Unsigned preview: when the installer starts, Windows SmartScreen may say "Windows protected your PC". Select **More info**, then **Run anyway**. Updates from inside OkuFlow can show the same prompt.' }
         else { 'Application executables and MSI use the configured trusted signing identity.' }
     $publishedSource = if ($PublicSourceCommit) { $PublicSourceCommit } else { $sourceCommit }
+    $testSummary = 'The Windows build and release checks passed, including offline CUDA and AMD code checks.'
+    if ($unavailable.Count) {
+        $testSummary += " Hardware tests skipped on the build PC: $($unavailable -join ', ')."
+    }
     @((Get-Content -LiteralPath $notes -Raw), '', $trust, '', "Source: $publishedSource", '',
-        'Shipping compilation and complete CPU, CUDA and shipping-bundle CTest gates passed.', '', $installerAcceptance) -join "`n" |
+        $testSummary, '', $installerAcceptance) -join "`n" |
         Set-Content -LiteralPath $publishedNotes -Encoding utf8NoBOM
     [void](Assert-CleanSource)
     $receipt = [ordered]@{version=$Version;sourceCommit=$sourceCommit;publicSourceCommit=$PublicSourceCommit;bundle=$bundle;workDirectory=$work;installerAcceptance=$installerAcceptance;published=$false}
-    if ($Publish) {
+    $receipt.unavailableHardwareTests = $unavailable
+    if ($upload) {
         & gh release create $tag @assets $checksums --repo $publicRepository --target $PublicSourceCommit --draft --title $title --notes-file $publishedNotes
         if ($LASTEXITCODE -ne 0) { throw 'Draft creation/upload failed; do not replace any existing assets.' }
+        $draft = Read-OkuFlowGitHubDraft $Version
+        $approval = Get-OkuFlowDraftApproval $Version $draft
+        $localNotes = [IO.File]::ReadAllText($publishedNotes).Replace("`r`n", "`n").TrimEnd()
+        if ($draft.targetCommitish -cne $PublicSourceCommit -or $draft.name -cne $title -or
+            $draft.body.Replace("`r`n", "`n").TrimEnd() -cne $localNotes) {
+            throw 'Uploaded source or notes differ. The release remains a draft.'
+        }
         $download = Join-Path $work 'download-verification'
         & gh release download $tag --repo $publicRepository --dir $download --pattern '*.msi' --pattern '*.zip' --pattern SHA256SUMS.txt
         if ($LASTEXITCODE -ne 0) { throw 'Draft assets could not be verified; release remains a draft.' }
         foreach ($asset in @($assets) + @($checksums)) {
-            if ((Get-FileHash -LiteralPath $asset).Hash -ne (Get-FileHash -LiteralPath (Join-Path $download (Split-Path $asset -Leaf))).Hash) { throw 'Uploaded asset hash differs; release remains a draft.' }
+            $name = Split-Path $asset -Leaf
+            $item = $draft.assets | Where-Object name -CEQ $name
+            $digest = (Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant()
+            if ($item.digest -cne "sha256:$digest" -or $item.size -ne (Get-Item -LiteralPath $asset).Length -or
+                $digest -ne (Get-FileHash -LiteralPath (Join-Path $download $name)).Hash) {
+                throw 'Uploaded asset hash differs. The release remains a draft.'
+            }
         }
-        & gh release edit $tag --repo $publicRepository --draft=false --latest
-        if ($LASTEXITCODE -ne 0) { throw 'Publishing failed; inspect the existing draft before retrying.' }
-        $receipt.published = $true
+        [void](Assert-CleanSource)
+        $receipt.draftApprovalSha256 = $approval
+        if ($Publish) {
+            Confirm-OkuFlowGitHubDraft $Version $approval
+            $receipt.published = $true
+        } else {
+            Write-Output "Verified GitHub draft. Publish it from any computer with the following command."
+            Write-Output "pwsh -NoProfile -File scripts/publish_github_draft.ps1 -Version $Version -ApprovalSha256 $approval"
+        }
     }
     $receipt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'publication.json') -Encoding utf8NoBOM
     Write-Output "Release ready: $OutputDirectory; published=$($receipt.published). Logs: $work"

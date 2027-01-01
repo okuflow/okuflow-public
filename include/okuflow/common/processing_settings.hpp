@@ -7,6 +7,15 @@
 
 namespace okuflow {
 
+struct KeystoneTrackingState {
+    bool paused{false};
+    bool canStepBack{false};
+    bool canStepForward{false};
+    bool stepPending{false};
+    int position{0};
+    int count{0};
+};
+
 enum class SpatialUpscaler : int {
     kFsrEasuRcas = 0,
     kNis = 1,

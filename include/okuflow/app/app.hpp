@@ -289,6 +289,7 @@ private:
     bool PresentSelectedMediaPixels(const std::uint8_t* pixels, UINT width, UINT height,
                                     UINT strideBytes, std::uint64_t sourceEpoch,
                                     std::uint64_t frameSequence,
+                                    std::uint64_t requestGeneration, std::uint64_t archiveGeneration,
                                     const VideoPlaybackFrame* neighbor = nullptr,
                                     std::int64_t pts100ns = 0,
                                     bool continuousPlayback = false,
@@ -482,9 +483,13 @@ private:
     void UpdateProcessingStatusLabel();
     void UpdatePerformanceDiagnosticsLabel();
     void UpdateCameraPlaceholder();
+    processing::PortablePipeline* PortableCorrectionPipeline();
+    KeystoneTrackingState CurrentCorrection() const;
+    bool PauseCorrection(bool paused);
     void UpdateKeystoneTrackingUi();
     void UpdateSpatialSharpenUi();
     void UpdateTemporalSmoothUi();
+    bool PortableZoomView() const;
     void UpdateControlEnabledStates();
     void UpdateSectionChangedCounts();
     void BeginMousePan(const QPointF& pos, const QSize& widgetSize);
@@ -765,7 +770,10 @@ private:
     // Exact recipe submitted for portableMediaReady_, which can be older than
     // the current request while settings are being adjusted.
     std::array<std::uint64_t, 12> portableMediaReadyRecipe_{};
+    std::shared_ptr<const processing::EnlargedScene> portableCameraZoom_, portableMediaZoom_, portablePresentedZoom_;
     QString portableCameraName_, portableMediaName_;
+    bool portableMediaHeld_{}, portablePresentedHeld_{};
+    bool portableMediaComposite_{}, portablePresentedComposite_{};
     float portableFocusScore_{-1.0f};
     std::vector<uint8_t> cameraAnalysisPixels_;
     std::vector<uint8_t> cpuSceneBuffer_;

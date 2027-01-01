@@ -213,6 +213,7 @@ public:
     QPushButton* assistantExportButton() const;
     QPushButton* assistantDeleteButton() const;
     bool isMaxineRuntimeInstalled() const;
+    void setPortableZoomControls(bool portable);
     void setMaxineRuntimeInstalled(bool installed);
     void setSuperResStatus(const QString& status,
                            bool active,
@@ -442,6 +443,7 @@ private:
     QLabel* processingStatusLabel_{};
     QLabel* performanceDiagnosticsLabel_{};
     QLabel* maxineAttribution_{};
+    bool portableZoomControls_{};
     bool maxineRuntimeInstalled_{};
     // Re-render slider value readouts after a locale change (decimal marks).
     std::vector<std::function<void()>> sliderReadoutRefreshers_;

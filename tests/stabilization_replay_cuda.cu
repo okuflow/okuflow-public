@@ -1,3 +1,4 @@
+#include "cuda_test_device.hpp"
 #include "okuflow/cuda/cuda_kernels.hpp"
 
 #include <cuda_runtime.h>
@@ -384,12 +385,7 @@ int main(int argc, char** argv)
         return 2;
     }
 
-    int deviceCount = 0;
-    if (!CheckCuda(cudaGetDeviceCount(&deviceCount), "cudaGetDeviceCount") ||
-        deviceCount == 0) {
-        std::cerr << "No CUDA device is available.\n";
-        return 77;
-    }
+    if (const int result = CheckCudaTestDevice()) return result;
     if (!CheckCuda(cudaSetDevice(0), "cudaSetDevice")) {
         return 1;
     }

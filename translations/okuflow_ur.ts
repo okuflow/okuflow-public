@@ -396,6 +396,10 @@
             <translation>چکاچوند کو دبانا</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>بہتر زوم</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

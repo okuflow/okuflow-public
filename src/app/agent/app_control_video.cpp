@@ -70,11 +70,12 @@ QJsonObject AppControlTarget::QueryVideoState() const {
     const bool media=app_.MediaViewSelected();
     const bool cuda=media ? app_.MediaGpuViewSelected() : app_.usingCudaLastFrame_;
     const auto portable=media ? app_.portableMediaName_ : app_.portableCameraName_;
-    state["pipeline"]=media ? (cuda?QStringLiteral("gpu_selected_media"):QStringLiteral("cpu_selected_media"))
+    const bool portableGpu = portable == "AMD HIP" || portable == "Vulkan" || portable == "DirectCompute";
+    state["pipeline"]=media ? (cuda || portableGpu ?QStringLiteral("gpu_selected_media"):QStringLiteral("cpu_selected_media"))
         : cuda ? QStringLiteral("cuda") : portable.isEmpty() ? QStringLiteral("raw_passthrough") : portable.toLower();
     state["processingBackend"]=cuda ? QStringLiteral("CUDA") : portable;
     state["advancedGpuEffectsAvailable"]=(media ? app_.SelectedMediaGpuProcessingAvailable() : cuda) ||
-        portable == "Vulkan" || portable == "DirectCompute";
+        portableGpu;
     state["openPolicy"]="native_ui_only";
     return state;
 }

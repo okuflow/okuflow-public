@@ -1,5 +1,6 @@
 #include "uct_portable.hpp"
 #include "uct_formula_ort.hpp"
+#include "uct_onnx_edit.hpp"
 
 #include <stdexcept>
 
@@ -49,10 +50,12 @@ static_assert(ORT_API_VERSION == kApiVersion);
 
 constexpr qint64 kMaxModelBytes = 512ll * 1024 * 1024;
 constexpr std::size_t kMaxOutputElements = 64ull * 1024 * 1024;
-// One image needs a context shape plus a few crop shapes. Recognition is
-// always 48x1024, so its second entry is only headroom.
+// One image needs a context shape plus a few crop shapes.
 constexpr std::size_t kMaxDetectorGraphs = 4;
-constexpr std::size_t kMaxRecognizerGraphs = 2;
+// Short lines use a shorter canvas. Each width is one compiled graph.
+constexpr std::array kRowWidths{256, 512, 1024};
+constexpr int kRowMargin = 32; // neutral columns to the right of the text
+constexpr std::size_t kMaxRecognizerGraphs = kRowWidths.size();
 
 struct RuntimeFile
 {
@@ -225,6 +228,7 @@ const Runtime &LoadRuntime(const QString &path, bool gpu)
 struct Adapter
 {
     LUID luid{};
+    UINT vendor{};
     std::string name;
     ComPtr<IDXGIAdapter3> memory; // null when video memory cannot be queried
 };
@@ -265,7 +269,7 @@ std::vector<Adapter> HardwareAdapters()
         if (std::any_of(result.begin(), result.end(), [&](const auto& known) {
                 return SameLuid(desc.AdapterLuid, known.luid);
             })) continue;
-        Adapter entry{desc.AdapterLuid, QString::fromWCharArray(desc.Description).toStdString(), {}};
+        Adapter entry{desc.AdapterLuid, desc.VendorId, QString::fromWCharArray(desc.Description).toStdString(), {}};
         (void)adapter.As(&entry.memory);
         result.push_back(std::move(entry));
     }
@@ -297,11 +301,48 @@ struct Graph
 {
     Shape shape;
     Handle<OrtSession> session;
-    std::string input, output;
+    std::string input;
+    std::vector<std::string> outputs;
 };
+
+// The precision and output of the graph, best first. An adapter that cannot
+// compile one of them gets the next. FP32 with all scores is the pinned file.
+std::vector<GraphEdit> GraphEdits(bool detector)
+{
+    std::vector<GraphEdit> result{{true, !detector}, {false, !detector}, {}};
+    if (qEnvironmentVariable("OKUFLOW_UCT_DIRECTML_PRECISION") == "fp32")
+        result.erase(result.begin());
+    if (detector) result.pop_back(); // the same as plain FP32
+    return result;
+}
 
 class DirectMlSession final : public PaddleInferenceSession
 {
+    using Outputs = std::vector<Handle<OrtValue>>;
+
+    static float Probability(float value)
+    {
+        if (!(value >= -0.01f && value <= 1.01f))
+            throw std::runtime_error("Invalid PaddleOCR probability.");
+        return value;
+    }
+
+    auto Guarded(const Shape &size, std::span<const float> data, std::span<const std::int64_t> shape, auto read)
+    {
+        const Graph &graph = GraphFor(size);
+        try
+        {
+            return read(RunGraph(graph, data, shape));
+        }
+        catch (...)
+        {
+            // A failed run may leave recorded commands behind, and a removed
+            // device invalidates every graph on it.
+            graphs_.clear();
+            throw;
+        }
+    }
+
   public:
     DirectMlSession(const QString &root, const QByteArray &model, bool detector)
         : detector_(detector), runtime_(LoadRuntime(QDir(root).absoluteFilePath("directml"), true)), api_(*runtime_.api)
@@ -310,7 +351,6 @@ class DirectMlSession final : public PaddleInferenceSession
         // rather than reopening a path that model setup may replace.
         if (model.isEmpty() || model.size() > kMaxModelBytes)
             throw std::runtime_error("Invalid PaddleOCR model size.");
-        model_ = model;
 
         // Compiling a common shape is the adapter's compatibility check, and
         // the graph stays cached. The detector shape is a 16:9 screen's context.
@@ -318,15 +358,32 @@ class DirectMlSession final : public PaddleInferenceSession
         std::string failures;
         for (auto &adapter : HardwareAdapters())
         {
-            try
+            adapter_ = std::move(adapter);
+            for (const auto edit : GraphEdits(detector))
             {
-                adapter_ = std::move(adapter);
-                graphs_.push_front(Compile(first));
-                return;
-            }
-            catch (const std::runtime_error &error)
-            {
-                failures += " " + adapter_.name + ": " + error.what();
+                try
+                {
+                    edit_ = edit;
+                    model_ = model;
+                    if (edit.halfPrecision || edit.bestClass)
+                    {
+                        auto changed = EditPaddleGraph(model, edit);
+                        if (edit.bestClass && changed.classes <= 0)
+                            throw std::runtime_error("The PaddleOCR class count is not fixed.");
+                        model_ = std::move(changed.model);
+                        classes_ = changed.classes;
+                    }
+                    // One run too, because a driver may only refuse the work there.
+                    graphs_.push_front(Compile(first));
+                    const std::vector<float> blank(std::size_t(3 * first.height * first.width));
+                    (void)RunGraph(graphs_.front(), blank, std::array<std::int64_t, 4>{1, 3, first.height, first.width});
+                    return;
+                }
+                catch (const std::runtime_error &error)
+                {
+                    graphs_.clear();
+                    failures += " " + adapter_.name + (edit.halfPrecision ? " (FP16): " : " (FP32): ") + error.what();
+                }
             }
         }
         throw std::runtime_error(failures.empty()
@@ -346,22 +403,56 @@ class DirectMlSession final : public PaddleInferenceSession
                         : shape[2] == 48 && side(shape[3], 1024)) ||
             data.size() != std::size_t(3 * shape[2] * shape[3]))
             throw std::runtime_error("Unsupported DirectML OCR tensor shape.");
-        const Graph &graph = GraphFor({shape[2], shape[3]});
-        try
-        {
-            return RunGraph(graph, data, shape);
-        }
-        catch (...)
-        {
-            // A failed run may leave recorded commands behind, and a removed
-            // device invalidates every graph on it.
-            graphs_.clear();
-            throw;
-        }
+        if (edit_.bestClass)
+            throw std::logic_error("This recognizer returns the best classes only.");
+        return Guarded({shape[2], shape[3]}, data, shape, [&](const Outputs &outputs) {
+            PaddleTensor result;
+            result.shape = Dimensions(outputs[0].get(), ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT);
+            const auto values = Values<float>(outputs[0].get(), result.shape);
+            result.data.reserve(values.size());
+            for (const float value : values) result.data.push_back(Probability(value));
+            return result;
+        });
+    }
+
+    // DirectML gains nothing from a larger batch on the measured cards, and
+    // one row at a time keeps cancellation quick.
+    int RowCapacity() const override { return edit_.bestClass ? 1 : 0; }
+
+    int RowWidth(int validWidth) const override
+    {
+        for (const int width : kRowWidths)
+            if (validWidth + kRowMargin <= width)
+                return width;
+        return kRowWidths.back();
+    }
+
+    PaddleBestSteps ReadRows(std::span<const float> pixels, int rows, int width) override
+    {
+        if (!edit_.bestClass || rows != 1 || std::find(kRowWidths.begin(), kRowWidths.end(), width) == kRowWidths.end() || pixels.size() != std::size_t(3 * 48 * width))
+            throw std::runtime_error("Unsupported DirectML OCR row shape.");
+        const std::array<std::int64_t, 4> shape{1, 3, 48, width};
+        return Guarded({48, width}, pixels, shape, [&](const Outputs &outputs) {
+            const auto size = Dimensions(outputs[0].get(), ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64);
+            if (size.size() != 2 || size[0] != rows || size[1] != width / 8 ||
+                size != Dimensions(outputs[1].get(), ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT))
+                throw std::runtime_error("Unexpected PaddleOCR output dimensions.");
+            const auto ids = Values<std::int64_t>(outputs[0].get(), size);
+            const auto scores = Values<float>(outputs[1].get(), size);
+            PaddleBestSteps result{rows, int(size[1]), classes_, {}};
+            result.best.reserve(ids.size());
+            for (std::size_t i = 0; i < ids.size(); ++i)
+            {
+                if (ids[i] < 0 || ids[i] >= classes_)
+                    throw std::runtime_error("Invalid PaddleOCR class.");
+                result.best.push_back({int(ids[i]), std::clamp(Probability(scores[i]), 0.f, 1.f)});
+            }
+            return result;
+        });
     }
 
   private:
-    Graph Compile(const Shape &shape) const
+    Graph Compile(const Shape &shape)
     {
         OrtSessionOptions *rawOptions{};
         Check(api_, api_.CreateSessionOptions(&rawOptions), "DirectML session options");
@@ -395,22 +486,19 @@ class DirectMlSession final : public PaddleInferenceSession
                                           std::size_t(model_.size()), rawOptions, &rawSession),
               "DirectML model compilation");
         Graph graph{shape, Own(api_, rawSession), {}, {}};
+        const std::size_t expectedOutputs = edit_.bestClass ? 2 : 1;
 
         std::size_t inputs{}, outputs{};
         Check(api_, api_.SessionGetInputCount(rawSession, &inputs), "PaddleOCR graph inputs");
         Check(api_, api_.SessionGetOutputCount(rawSession, &outputs), "PaddleOCR graph outputs");
-        if (inputs != 1 || outputs != 1)
+        if (inputs != 1 || outputs != expectedOutputs)
             throw std::runtime_error("Unexpected PaddleOCR graph I/O.");
-        OrtTypeInfo *rawInput{}, *rawOutput{};
+        OrtTypeInfo *rawInput{};
         Check(api_, api_.SessionGetInputTypeInfo(rawSession, 0, &rawInput), "PaddleOCR graph input");
         const auto inputType = Own(api_, rawInput);
-        Check(api_, api_.SessionGetOutputTypeInfo(rawSession, 0, &rawOutput),
-              "PaddleOCR graph output");
-        const auto outputType = Own(api_, rawOutput);
         const std::vector<std::int64_t> expected{1, 3, shape.height, shape.width};
         if (FloatShape(rawInput) != expected)
             throw std::runtime_error("PaddleOCR input does not accept the requested fixed shape.");
-        (void)FloatShape(rawOutput);
 
         OrtAllocator *allocator{}; // process-wide default, not owned
         Check(api_, api_.GetAllocatorWithDefaultOptions(&allocator), "ONNX Runtime allocator");
@@ -426,20 +514,26 @@ class DirectMlSession final : public PaddleInferenceSession
         Check(api_, api_.SessionGetInputName(rawSession, 0, allocator, &name),
               "PaddleOCR input name");
         graph.input = take(name);
-        name = nullptr;
-        Check(api_, api_.SessionGetOutputName(rawSession, 0, allocator, &name),
-              "PaddleOCR output name");
-        graph.output = take(name);
+        for (std::size_t i = 0; i < outputs; ++i)
+        {
+            name = nullptr;
+            Check(api_, api_.SessionGetOutputName(rawSession, i, allocator, &name),
+                  "PaddleOCR output name");
+            graph.outputs.push_back(take(name));
+        }
+        if (edit_.bestClass && (graph.outputs[0] != kBestIdOutput || graph.outputs[1] != kBestScoreOutput))
+            throw std::runtime_error("Unexpected PaddleOCR graph I/O.");
         return graph;
     }
 
-    std::vector<std::int64_t> Dimensions(const OrtTensorTypeAndShapeInfo *info) const
+    std::vector<std::int64_t> Dimensions(const OrtTensorTypeAndShapeInfo *info,
+                                         ONNXTensorElementDataType expected) const
     {
         ONNXTensorElementDataType type{};
         std::size_t rank{};
         Check(api_, api_.GetTensorElementType(info, &type), "PaddleOCR tensor type");
-        if (type != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT)
-            throw std::runtime_error("PaddleOCR requires float32 input and output.");
+        if (type != expected)
+            throw std::runtime_error("Unexpected PaddleOCR tensor type.");
         Check(api_, api_.GetDimensionsCount(info, &rank), "PaddleOCR tensor rank");
         std::vector<std::int64_t> result(rank);
         Check(api_, api_.GetDimensions(info, result.data(), rank), "PaddleOCR tensor shape");
@@ -452,7 +546,31 @@ class DirectMlSession final : public PaddleInferenceSession
         Check(api_, api_.CastTypeInfoToTensorInfo(type, &info), "PaddleOCR tensor type");
         if (!info)
             throw std::runtime_error("PaddleOCR graph I/O must be tensors.");
-        return Dimensions(info);
+        return Dimensions(info, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT);
+    }
+
+    std::vector<std::int64_t> Dimensions(const OrtValue *value, ONNXTensorElementDataType type) const
+    {
+        OrtTensorTypeAndShapeInfo *info{};
+        Check(api_, api_.GetTensorTypeAndShape(value, &info), "PaddleOCR output");
+        const auto owned = Own(api_, info);
+        return Dimensions(info, type);
+    }
+
+    // The host copy that ONNX Runtime returned, valid as long as the value.
+    template <class T>
+    std::span<const T> Values(OrtValue *value, const std::vector<std::int64_t> &shape) const
+    {
+        std::size_t count = 1;
+        for (const auto side : shape)
+        {
+            if (side <= 0 || std::size_t(side) > kMaxOutputElements / count)
+                throw std::runtime_error("Invalid or oversized PaddleOCR output.");
+            count *= std::size_t(side);
+        }
+        void *data{};
+        Check(api_, api_.GetTensorMutableData(value, &data), "PaddleOCR output data");
+        return {static_cast<const T *>(data), count};
     }
 
     bool AboveBudget() const
@@ -481,7 +599,7 @@ class DirectMlSession final : public PaddleInferenceSession
         return graphs_.front();
     }
 
-    PaddleTensor RunGraph(const Graph &graph, std::span<const float> data,
+    Outputs RunGraph(const Graph &graph, std::span<const float> data,
                           std::span<const std::int64_t> shape) const
     {
         OrtMemoryInfo *rawMemory{};
@@ -497,40 +615,24 @@ class DirectMlSession final : public PaddleInferenceSession
         const auto input = Own(api_, rawInput);
         const OrtValue *const inputs[]{rawInput};
         const char *const inputNames[]{graph.input.c_str()};
-        const char *const outputNames[]{graph.output.c_str()};
-        // A null output asks ONNX Runtime for a host tensor.
-        OrtValue *rawOutput{};
+        std::vector<const char *> names;
+        for (const auto &name : graph.outputs) names.push_back(name.c_str());
+        // Null outputs ask ONNX Runtime for host tensors.
+        std::vector<OrtValue *> raw(names.size());
         OrtStatus *const status = api_.Run(graph.session.get(), nullptr, inputNames, inputs, 1,
-                                           outputNames, 1, &rawOutput);
-        const auto output = Own(api_, rawOutput);
+                                           names.data(), names.size(), raw.data());
+        Outputs outputs;
+        for (auto *value : raw) outputs.push_back(Own(api_, value));
         Check(api_, status, "DirectML inference");
-
-        OrtTensorTypeAndShapeInfo *rawInfo{};
-        Check(api_, api_.GetTensorTypeAndShape(rawOutput, &rawInfo), "PaddleOCR output");
-        const auto info = Own(api_, rawInfo);
-        PaddleTensor result;
-        result.shape = Dimensions(rawInfo);
-        std::size_t count{};
-        Check(api_, api_.GetTensorShapeElementCount(rawInfo, &count), "PaddleOCR output size");
-        if (count == 0 || count > kMaxOutputElements)
-            throw std::runtime_error("Invalid or oversized PaddleOCR output.");
-        void *values{};
-        Check(api_, api_.GetTensorMutableData(rawOutput, &values), "PaddleOCR output data");
-        const auto *begin = static_cast<const float *>(values);
-        result.data.reserve(count);
-        for (std::size_t i = 0; i < count; ++i) {
-            const float value = begin[i];
-            if (!(value >= -0.01f && value <= 1.01f))
-                throw std::runtime_error("Invalid PaddleOCR probability.");
-            result.data.push_back(value);
-        }
-        return result;
+        return outputs;
     }
 
     bool detector_{};
     const Runtime &runtime_; // process lifetime
     const OrtApi &api_;
+    int classes_{};
     QByteArray model_;
+    GraphEdit edit_;
     Adapter adapter_;
     std::list<Graph> graphs_; // most recently used first
 };
@@ -547,7 +649,7 @@ std::vector<DirectMlAdapter> DirectMlAdapters()
     std::vector<DirectMlAdapter> result;
     for (const auto& adapter : HardwareAdapters())
         result.push_back({adapter.name, (std::uint64_t(std::uint32_t(adapter.luid.HighPart)) << 32) |
-                                         adapter.luid.LowPart});
+                                         adapter.luid.LowPart, adapter.vendor});
     return result;
 }
 

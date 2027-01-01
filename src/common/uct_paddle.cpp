@@ -6,6 +6,7 @@
 #include <QLineF>
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 namespace okuflow::uct
@@ -21,7 +22,8 @@ class PaddleImageRecognizer final : public Recognizer
     }
     BackendStatus Initialize() override
     {
-        status_.name = backend_ == ComputeBackend::DirectX ? "PaddleOCR / DirectML" :
+        status_.name = backend_ == ComputeBackend::Amd ? "PaddleOCR / AMD HIP" :
+                       backend_ == ComputeBackend::DirectX ? "PaddleOCR / DirectML" :
                        backend_ == ComputeBackend::Vulkan ? "PaddleOCR / Vulkan" :
                        "PaddleOCR / ONNX CPU";
         status_.languageTag = "multilingual";
@@ -32,8 +34,8 @@ class PaddleImageRecognizer final : public Recognizer
             return status_;
         }
         PaddleGraphs graphs;
-        assets_ = LoadPaddleAssets(root_,detectorTier_,recognizerTier_,
-            backend_ == ComputeBackend::Vulkan ? nullptr : &graphs);
+        const bool ownGraphs = backend_ == ComputeBackend::Vulkan || backend_ == ComputeBackend::Amd;
+        assets_ = LoadPaddleAssets(root_,detectorTier_,recognizerTier_, ownGraphs ? nullptr : &graphs);
         if (!assets_.IsValid())
         {
             status_.detail = assets_.error;
@@ -49,12 +51,25 @@ class PaddleImageRecognizer final : public Recognizer
                     return OpenVulkanSession(root_, detector);
                 return OpenPaddleCpuSession(QDir(root_).filePath("directml/onnxruntime.dll"), model);
             };
-            auto detection = open(true);
-            auto recognition = open(false);
+            QString device;
+            std::unique_ptr<PaddleInferenceSession> detection, recognition;
+            if (backend_ == ComputeBackend::Amd) {
+                auto sessions = OpenAmdSessions(root_, assets_);
+                detection = std::move(sessions.detector);
+                recognition = std::move(sessions.recognizer);
+                device = " " + sessions.detail;
+            } else {
+                detection = open(true);
+                recognition = open(false);
+            }
             // A blank setup probe can never exercise the recognition graph.
             // Compile and check its real fixed input before reporting readiness.
-            {
-                const std::vector<float> pixels(3 * 48 * 1024);
+            const std::vector<float> pixels(3 * 48 * 1024);
+            if (recognition->RowCapacity() > 0) {
+                const auto steps = recognition->ReadRows(pixels, 1, 1024);
+                if (steps.steps != 128 || steps.classes != assets_.dictionary.size())
+                    throw std::runtime_error("PaddleOCR recognition graph is incompatible.");
+            } else {
                 const std::array<std::int64_t, 4> shape{1, 3, 48, 1024};
                 const auto logits = recognition->Run(pixels, shape);
                 if (logits.shape.size() != 3 || logits.shape[0] != 1 || logits.shape[1] <= 0 ||
@@ -66,7 +81,7 @@ class PaddleImageRecognizer final : public Recognizer
             status_.usesGpu = backend_ != ComputeBackend::Cpu;
             status_.state = BackendState::kReady;
             status_.detailFocus = true;
-            status_.detail = "PP-OCRv6 "+ModelTierToken(detectorTier_)+" detector / "+ModelTierToken(recognizerTier_)+" recognizer.";
+            status_.detail = "PP-OCRv6 "+ModelTierToken(detectorTier_)+" detector / "+ModelTierToken(recognizerTier_)+" recognizer."+device;
         }
         catch (const std::exception &e)
         {
@@ -126,6 +141,16 @@ class PaddleImageRecognizer final : public Recognizer
             const auto quads =
                 PaddleDetect(map.data, static_cast<int>(map.shape[3]),
                              static_cast<int>(map.shape[2]), crop.size(), cancelled, curvedRibbon_);
+            if (recognizer_->RowCapacity() > 0) {
+                if (!PaddleReadRows(*recognizer_, crop, quads, assets_.dictionary, cancelled, [&](RecognizedLine line) {
+                        accumulator.Append(std::move(line), region, image.size());
+                    })) {
+                    result.cancelled = true;
+                    result.lines.clear();
+                    return result;
+                }
+                continue;
+            }
             for (const auto &detected : quads)
             for (const auto &quad : PaddleRecognitionWindows(detected))
             {
@@ -490,6 +515,9 @@ std::vector<PaddleCandidate> PaddleCandidates(const ModelSettings& models,
         case ComputeBackend::Nvidia:
             candidate = CreateProductionTensorRtRecognizer(models.gpuDetector, models.gpuRecognizer, {}, cache);
             break;
+        case ComputeBackend::Amd:
+            if (!AmdBackendBuilt()) break;
+            [[fallthrough]];
         case ComputeBackend::DirectX:
         case ComputeBackend::Vulkan:
             candidate = std::make_unique<PaddleImageRecognizer>(backend, DefaultPaddleRoot(),

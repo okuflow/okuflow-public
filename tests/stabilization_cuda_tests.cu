@@ -1,3 +1,4 @@
+#include "cuda_test_device.hpp"
 #include "okuflow/cuda/cuda_kernels.hpp"
 
 #include <cuda_runtime.h>
@@ -141,11 +142,7 @@ int main(int argc, char** argv)
         }
     }
 
-    int deviceCount = 0;
-    if (cudaGetDeviceCount(&deviceCount) != cudaSuccess || deviceCount == 0) {
-        std::cout << "No CUDA device; stabilization CUDA test skipped.\n";
-        return 77;
-    }
+    if (const int result = CheckCudaTestDevice()) return result;
 
     constexpr int width = 1280;
     constexpr int height = 720;

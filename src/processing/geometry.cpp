@@ -864,13 +864,19 @@ struct Geometry::Impl {
         return 1.0f;
     }
 
-    void DetectKeystone(const std::uint8_t* image) {
+    void DetectKeystone(const std::uint8_t* image, const ScreenCorrection& control) {
         const Quad frame = FrameCorners(width, height);
         if (!keystone.started) {
             keystone.started = true;
             keystone.corners = frame;
         }
-        if (++keystone.frame >= kKeystonePeriod) {
+        if (control.paused) {
+            for (std::size_t i = 0; i < 4; ++i)
+                keystone.corners[i] = {control.corners[2*i], control.corners[2*i+1]};
+            keystone.sinceDetection = 0;
+            if (!control.detect) return;
+        }
+        if (control.immediate || control.detect || ++keystone.frame >= kKeystonePeriod) {
             keystone.frame = 0;
             int cellX = 1, cellY = 1;
             Downsample(image, width, height, 320, 180, keystoneLuma, cellX, cellY);
@@ -888,7 +894,7 @@ struct Geometry::Impl {
                         Lerp(keystone.corners[index],
                              {full(detected[index].x, keystoneLuma.width, cellX, width),
                               full(detected[index].y, keystoneLuma.height, cellY, height)},
-                             kKeystoneLerp);
+                             control.immediate ? 1.0f : kKeystoneLerp);
                 keystone.sinceDetection = 0;
             }
         }
@@ -918,8 +924,18 @@ void Geometry::Reset() { impl_->Reset(); }
 
 bool Geometry::Held() const { return impl_->hold.mode != HoldMode::Live; }
 
+ScreenCorrection::Corners Geometry::Corners() const {
+    ScreenCorrection::Corners values{};
+    for (std::size_t i = 0; i < 4; ++i) {
+        values[2*i] = impl_->keystone.corners[i].x;
+        values[2*i+1] = impl_->keystone.corners[i].y;
+    }
+    return values;
+}
+
 bool Geometry::Apply(unsigned width, unsigned height, std::span<const std::uint8_t> bgra,
-                     const ProcessingSettings& settings, std::vector<std::uint8_t>& output) {
+                     const ProcessingSettings& settings, std::vector<std::uint8_t>& output,
+                     const ScreenCorrection& correction) {
     Impl& state = *impl_;
     const std::size_t bytes = static_cast<std::size_t>(width) * height * 4;
     if (width == 0 || height == 0 || width > kMaximumExtent || height > kMaximumExtent ||
@@ -974,7 +990,7 @@ bool Geometry::Apply(unsigned width, unsigned height, std::span<const std::uint8
 
     // Keystone sees the stabilized picture, so the detected quad does not jitter.
     if (settings.enableKeystone) {
-        state.DetectKeystone(image);
+        state.DetectKeystone(image, correction);
         std::array<float, 9> map{};
         if (state.KeystoneMap(map)) {
             if (changed) {

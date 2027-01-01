@@ -284,6 +284,8 @@ void OkuFlowApp::UpdateProcessingStatusLabel() {
         if (autoTextClarityEnabled_) {
             return QStringLiteral("Text Clarity");
         }
+        if (PortableZoomView() && (MediaViewSelected() ? portablePresentedZoom_ : portableCameraZoom_))
+            return TranslateUi(QStringLiteral("Enhanced zoom"));
         if (MediaViewSelected() ? (mediaSuperResPresented_ && mediaGpuScene_ && mediaGpuScene_->IsSuperResActive())
                                 : (cudaSurface_ && cudaSurface_->IsSuperResActive() && superResPresentedLastFrame_)) {
             return QStringLiteral("NVIDIA SuperRes");
@@ -395,7 +397,7 @@ void OkuFlowApp::UpdateProcessingStatusLabel() {
         text.append(QStringLiteral(" [VLM]"));
         detail.append(QStringLiteral(" [VLM]"));
     }
-    if (!MediaViewSelected() && cameraActive_ && stabilizationEnabled_ && cudaSurface_) {
+    if (!MediaViewSelected() && cameraActive_ && stabilizationEnabled_ && usingCudaLastFrame_ && cudaSurface_) {
         QString stabilizerLine =
             QStringLiteral("\nStabilizer: %1")
                 .arg(QString::fromStdString(cudaSurface_->StabilizerStatus()));
@@ -517,7 +519,13 @@ void OkuFlowApp::UpdateProcessingStatusLabel() {
     QString superResLogState = QStringLiteral("off");
     QString superResLogMessage = superResStatus;
     bool superResActive = false;
-    if (mlTextSuperResolutionEnabled_ && MediaViewSelected()) {
+    if (mlTextSuperResolutionEnabled_ && PortableZoomView()) {
+        const auto& scene = MediaViewSelected() ? portablePresentedZoom_ : portableCameraZoom_;
+        superResActive = bool(scene);
+        if (scene) superResStatus = TranslateUi(QStringLiteral("Enhanced zoom")) +
+            QStringLiteral(" %1 × %2").arg(scene->width).arg(scene->height);
+        superResLogState = superResLogMessage = superResStatus;
+    } else if (mlTextSuperResolutionEnabled_ && MediaViewSelected()) {
         // Diagnostics must describe the selected private scene, never the
         // hidden camera's independent model/cache or performance latch.
         superResActive = mediaSuperResPresented_ && mediaGpuScene_ && mediaGpuScene_->IsSuperResActive();
@@ -615,7 +623,7 @@ void OkuFlowApp::UpdateProcessingStatusLabel() {
                                 : (cudaSurface_ && cudaSurface_->IsSuperResPerformanceLimited()));
     }
     if (superResLogState != lastSuperResLogState_) {
-        qInfo().noquote() << "NVIDIA Super Resolution:"
+        qInfo().noquote() << "Zoom enhancement"
                           << superResLogMessage;
         lastSuperResLogState_ = superResLogState;
     }

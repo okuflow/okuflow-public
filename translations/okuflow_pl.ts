@@ -396,6 +396,10 @@
             <translation>Ogranicz odblaski</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Ulepszone powiększenie</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

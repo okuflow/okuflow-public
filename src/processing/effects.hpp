@@ -32,6 +32,10 @@ std::vector<Pass> BuildPasses(const ProcessingSettings& settings, unsigned width
                               unsigned height, std::span<const std::uint8_t> bgra,
                               bool hasHistory, EffectState* state = nullptr);
 
+// Bounded display-only interpolation. Source and output must be distinct.
+bool Enlarge(Compute& executor, unsigned w, unsigned h, std::span<const std::uint8_t> source,
+             unsigned width, unsigned height, float strength, std::vector<std::uint8_t>& output);
+
 // CreateCpuCompute(), declared in compute.hpp, runs the same passes on the CPU.
 
 } // namespace okuflow::processing

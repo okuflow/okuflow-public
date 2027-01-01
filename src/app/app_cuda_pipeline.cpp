@@ -731,9 +731,13 @@ bool OkuFlowApp::RunCudaPipeline(const ProcessingInput& input, UINT presentWidth
         const bool backendChanged = !portableCameraName_.isEmpty();
         portableCamera_.Reset();
         portableCameraName_.clear();
+        portableCameraZoom_.reset();
         portableFocusScore_ = -1.0f;
         cameraAnalysisPixels_.clear();
-        if (backendChanged) UpdateProcessingStatusLabel();
+        if (backendChanged) {
+            UpdateControlEnabledStates();
+            UpdateProcessingStatusLabel();
+        }
     }
     // Ultra Clear Text provenance: exactly what this admitted scene was built
     // with. Busy/failed submissions above keep the previous snapshot, so

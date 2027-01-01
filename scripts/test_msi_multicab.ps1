@@ -92,6 +92,22 @@ try {
     Write-BundleManifest $bundle
 
     Write-Host '=== 1. Bounded PE import audit on real first-party executables ==='
+    # A release must start before a vendor driver is installed. Exercise the
+    # rejection even on CI runners that build without CUDA.
+    function Get-FixtureDependencies {
+        $script:LASTEXITCODE = 0
+        '  Image has the following dependencies:'
+        '    KERNEL32.dll'
+        "    $driver"
+    }
+    foreach ($driver in 'nvcuda.dll','amdhip64_7.dll','vulkan-1.dll') {
+        try {
+            Get-PeDirectImports 'OkuFlowApp.exe' 'Get-FixtureDependencies'
+            throw "The dependency audit allowed $driver."
+        } catch {
+            if ($_.Exception.Message -notlike 'Direct import of optional graphics driver*') { throw }
+        }
+    }
     $peTargets = @((Resolve-Path -LiteralPath $LauncherExe).Path)
     if ($McpExe -and (Test-Path -LiteralPath $McpExe -PathType Leaf)) {
         $peTargets += (Resolve-Path -LiteralPath $McpExe).Path

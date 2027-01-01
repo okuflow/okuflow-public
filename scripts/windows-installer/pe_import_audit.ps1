@@ -30,7 +30,7 @@ $script:AllowedWindowsSystemDlls = [Collections.Generic.HashSet[string]]::new([s
     'winspool.drv', 'cfgmgr32.dll', 'powrprof.dll', 'shcore.dll', 'winhttp.dll',
     'ntdll.dll', 'api-ms-win-core-synch-l1-2-0.dll', 'api-ms-win-core-winrt-l1-1-0.dll',
     'api-ms-win-core-winrt-string-l1-1-0.dll', 'api-ms-win-core-com-l1-1-0.dll',
-    'runtimeobject.dll', 'nvcuda.dll', 'opengl32.dll', 'usp10.dll', 'dwrite.dll',
+    'runtimeobject.dll', 'opengl32.dll', 'usp10.dll', 'dwrite.dll',
     'd2d1.dll', 'ucrtbase.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll',
     # Windows Installer: in-app updates find the installed OkuFlow by its MSI UpgradeCode.
     'msi.dll'
@@ -58,6 +58,9 @@ function Get-PeDirectImports([string]$PePath, [string]$DumpbinPath) {
         }
         if ($line -match '^\s+([A-Za-z0-9_.\-+]+\.(?:dll|drv))\s*$') {
             $name = $Matches[1].ToLowerInvariant()
+            if ($name -match '^(nvcuda|amdhip64(?:_[0-9]+)?|vulkan-1)\.dll$') {
+                throw "Direct import of optional graphics driver $name in $PePath"
+            }
             if ($isApp -and $name -eq 'vcomp140.dll') {
                 # OpenMP is optional and resolved from System32 on first use.
                 if (-not $delayed) { throw "Mandatory import of optional runtime $name in $PePath" }
@@ -82,7 +85,7 @@ function Invoke-OkuFlowPeImportAudit {
     $bundleSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($dll in $BundleDllNames) { [void]$bundleSet.Add($dll.ToLowerInvariant()) }
 
-    $policyText = 'pe-audit-v3|' + (($script:AllowedWindowsSystemDlls | Sort-Object) -join ',') + '|' +
+    $policyText = 'pe-audit-v4|' + (($script:AllowedWindowsSystemDlls | Sort-Object) -join ',') + '|' +
         (($script:PinnedVcRuntimeDlls | Sort-Object) -join ',') + '|' + (($bundleSet | Sort-Object) -join ',')
     $policyDigest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($policyText))).ToLowerInvariant()
 

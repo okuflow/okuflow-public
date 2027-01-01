@@ -396,6 +396,10 @@
             <translation>Menekan Silau</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Zoom yang ditingkatkan</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

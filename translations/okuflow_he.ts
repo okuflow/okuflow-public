@@ -396,6 +396,10 @@
             <translation>הפחתת סנוור</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>הגדלה משופרת</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

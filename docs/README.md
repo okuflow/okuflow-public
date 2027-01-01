@@ -1,5 +1,6 @@
 # OkuFlow Documentation Guide
 
+[Native AMD processing and text recognition](uct_amd.md) covers the HIP release build, its source and its limits.
 [Portable image processing and OCR](portable_backends.md) covers backend order, SDK preparation and diagnostic overrides.
 
 [Native formula backend](uct_native_formula.md) records the separate development

@@ -28,13 +28,14 @@ enum Op : uint32_t {
     kBoxHorizontal, // 4 radius; flag 1 = odd columns hold spread
     kFlatten,       // 4 radius, 5 target, 6 strength, 7 glare strength
     kInkMask,       // 4 radius, 5 Sauvola k, 6 softness; flag 1 = light text
-    kInkComposite,  // 4 stroke radius, 5/6 colors, 7 hysteresis, 8/9 shown colors;
-                    // flag 1 = dilate, flag 2 = hysteresis
+    kInkComposite,  // 4 stroke radius, 5/6 colors, 7 hysteresis;
+                    // flag 1 = dilate, 2 = hysteresis, 4 = mask only, 8 = save mask
     kBilateral,
     kTextSharpen,   // 5 amount; flag 1 = weight by local ink range
     kClahe,         // table = packed tile curves
     kNis,           // 5.. NisFilter
     kRcas,          // 5 sharpness
+    kEnlarge,       // 4,5 source dimensions, 6 cubic coefficient
 };
 
 enum PointFlag : uint32_t {
@@ -352,14 +353,8 @@ void RunInkComposite(const Pass& pass, const Frame& frame) {
     const bool hysteresis = (pass.words[kFlags] & 2u) != 0u;
     const uint32_t foreground = pass.words[5], background = pass.words[6];
     const float strength = Real(pass, 7);
-    std::array<float, 3> paper{}, span{};
-    float length = 0.0f;
-    for (int c = 0; c < 3; ++c) {
-        const auto i = static_cast<std::size_t>(c);
-        paper[i] = static_cast<float>(Channel(pass.words[9], c));
-        span[i] = static_cast<float>(Channel(pass.words[8], c)) - paper[i];
-        length += span[i] * span[i];
-    }
+    const bool selective = (pass.words[kFlags] & 4u) != 0;
+    const bool saveMask = (pass.words[kFlags] & 8u) != 0;
     std::array<uint32_t, 256> colors{};
     for (uint32_t ink = 0; ink < 256u; ++ink) {
         const auto mix = [&](int c) {
@@ -390,17 +385,10 @@ void RunInkComposite(const Pass& pass, const Frame& frame) {
                                            extreme[std::min(x + i, frame.width - 1)]));
                 }
                 if (hysteresis && std::abs(static_cast<float>(ink) / 255.0f - 0.5f) < strength) {
-                    // The previous output lies on the line between the shown
-                    // text colors; projecting onto it recovers its ink.
-                    const uint32_t previous = frame.Previous(x, y);
-                    float along = 0.0f;
-                    for (int c = 0; c < 3; ++c) {
-                        const auto i = static_cast<std::size_t>(c);
-                        along += (static_cast<float>(Channel(previous, c)) - paper[i]) * span[i];
-                    }
-                    ink = static_cast<uint32_t>(Saturate(along / length) * 255.0f + 0.5f);
+                    ink = frame.Previous(x, y) >> 24;
                 }
-                out[x] = colors[ink];
+                const auto bgr = selective ? in[x] : colors[ink];
+                out[x] = (bgr & 0xffffffu) | ((saveMask || selective ? ink : 255u) << 24);
             }
         }
     });
@@ -664,6 +652,47 @@ void RunRcas(const Pass& pass, const Frame& frame) {
     });
 }
 
+bool RunEnlarge(const Pass& pass, const Frame& frame) {
+    const int w = int(pass.words[4]), h = int(pass.words[5]);
+    if (w < 1 || h < 1 || w > frame.width || h > frame.height) return false;
+    const float a = Real(pass, 6);
+    const auto weights = [a](float t) {
+        const float u = 1.f-t;
+        return std::array{-a*t*u*u, 1.f-(3.f-a)*t*t+(2.f-a)*t*t*t,
+                          1.f-(3.f-a)*u*u+(2.f-a)*u*u*u, -a*u*t*t};
+    };
+    ParallelRows(frame.height, [&](int begin, int end) {
+        for (int y=begin; y<end; ++y) {
+            const float sy = (y+.5f)*h/frame.height-.5f;
+            const int top = int(std::floor(sy));
+            const auto wy = weights(sy-top);
+            for (int x=0; x<frame.width; ++x) {
+                const float sx = (x+.5f)*w/frame.width-.5f;
+                const int left = int(std::floor(sx));
+                const auto wx = weights(sx-left);
+                float sum[3]{}, low[3]{255,255,255}, high[3]{};
+                for (int j=0; j<4; ++j) {
+                    const auto* row = frame.source + std::size_t(std::clamp(top+j-1,0,h-1))*w;
+                    for (int i=0; i<4; ++i) {
+                        const auto pixel = row[std::clamp(left+i-1,0,w-1)];
+                        for (int c=0; c<3; ++c) {
+                            const auto value = float(Channel(pixel,c));
+                            sum[c] += (wx[i]*wy[j])*value;
+                            if (i>=1 && i<=2 && j>=1 && j<=2) {
+                                low[c] = std::min(low[c],value);
+                                high[c] = std::max(high[c],value);
+                            }
+                        }
+                    }
+                }
+                const auto finish = [&](int c) { return Round(std::clamp(sum[c],low[c],high[c])); };
+                frame.Output(y)[x] = Pack(finish(0),finish(1),finish(2),255);
+            }
+        }
+    });
+    return true;
+}
+
 bool RunPass(const Pass& pass, const Frame& frame) {
     switch (pass.words[kOp]) {
     case kPoint: RunPoint(pass, frame); return true;
@@ -676,6 +705,7 @@ bool RunPass(const Pass& pass, const Frame& frame) {
     case kTextSharpen: RunTextSharpen(pass, frame); return true;
     case kClahe: RunClahe(pass, frame); return true;
     case kNis: RunNis(pass, frame); return true;
+    case kEnlarge: return RunEnlarge(pass, frame);
     case kRcas: RunRcas(pass, frame); return true;
     default: return false;
     }
@@ -709,6 +739,10 @@ public:
             if (!RunPass(pass, {static_cast<int>(width), static_cast<int>(height), current_.data(),
                                 history.data(), next_.data()})) {
                 return false;
+            }
+            if (pass.words[kFlags] & kPreserveMask) {
+                for (std::size_t i = 0; i < current_.size(); ++i)
+                    next_[i] = (next_[i] & 0xffffffu) | (current_[i] & 0xff000000u);
             }
             current_.swap(next_);
         }
@@ -892,14 +926,6 @@ void SetToneCurve(Pass& pass, const ProcessingSettings& settings, const Levels* 
     }
 }
 
-// The color a flat area of `color` reaches after the final tone stage.
-uint32_t Graded(Pass point, uint32_t color) {
-    point.words[kFlags] &= kTone | kLut;
-    uint32_t result = color;
-    RunPoint(point, {1, 1, &color, nullptr, &result});
-    return result;
-}
-
 void SetBlurWeights(Pass& pass, int radius, float sigma) {
     const double width = std::max(static_cast<double>(sigma), 0.001);
     std::array<double, kMaxBlurRadius + 1> weights{};
@@ -924,6 +950,21 @@ void SetBlurWeights(Pass& pass, int radius, float sigma) {
 } // namespace
 
 std::unique_ptr<Compute> CreateCpuCompute() { return std::make_unique<CpuCompute>(); }
+
+bool Enlarge(Compute& executor, unsigned w, unsigned h, std::span<const uint8_t> source,
+             unsigned width, unsigned height, float strength, std::vector<uint8_t>& output) {
+    // The executors use same-sized buffers. Pack the smaller input at the
+    // beginning and let the single pass address it with its original pitch.
+    const auto bytes = FrameBytes(width, height);
+    if (!w || !h || w > width || h > height || !bytes || bytes > 4096u*2160u*4 ||
+        source.size() != FrameBytes(w,h)) return false;
+    Pass pass;
+    pass.words = {width, height, kEnlarge, 0, w, h};
+    SetReal(pass, 6, 0.25 + 0.75*Unit(strength));
+    output.resize(bytes);
+    std::memcpy(output.data(), source.data(), source.size());
+    return executor.Run(width,height,output,{},std::span(&pass,1),output);
+}
 
 std::vector<Pass> BuildPasses(const ProcessingSettings& requested, unsigned width, unsigned height,
                               std::span<const uint8_t> bgra, bool hasHistory, EffectState* state) {
@@ -1002,15 +1043,18 @@ std::vector<Pass> BuildPasses(const ProcessingSettings& requested, unsigned widt
         add(make(kBoxHorizontal, 1u, radius), measured);
         add(pass, measured);
     }
-    if (text.adaptive) {
+    if (text.adaptive || (selective && (settings.strokeWeight || text.hysteresis))) {
         const int stroke = std::clamp(settings.strokeWeight, -3, 3);
         Pass pass = make(kInkComposite, stroke > 0 ? 1u : 0u,
                          static_cast<uint32_t>(std::abs(stroke)));
         pass.words[5] = text.twoColor ? settings.textForegroundBgra : 0xff000000u;
         pass.words[6] = text.twoColor ? settings.textBackgroundBgra : 0xffffffffu;
         composite = passes.size();
-        add(pass, autoContrast);
-    } else if (sharpenText) {
+        if (selective) pass.words[kFlags] |= 4u;
+        if (text.hysteresis) pass.words[kFlags] |= 8u;
+        add(pass, text.adaptive && autoContrast);
+    }
+    if (sharpenText) {
         // Sharpening and blur barely move the luma percentiles and would be
         // wrong at the sample's scale, so measurements skip them.
         Pass pass = make(kTextSharpen, selective ? 1u : 0u);
@@ -1093,21 +1137,11 @@ std::vector<Pass> BuildPasses(const ProcessingSettings& requested, unsigned widt
         SetToneCurve(point, settings, autoContrast ? &levels : nullptr, transform);
     }
 
-    if (hasHistory && text.adaptive && text.hysteresis) {
-        Pass& pass = passes[composite];
-        pass.words[8] = Graded(point, pass.words[5]);
-        pass.words[9] = Graded(point, pass.words[6]);
-        int distance = 0;
-        for (int c = 0; c < 3; ++c) {
-            const int d = static_cast<int>(Channel(pass.words[8], c)) -
-                          static_cast<int>(Channel(pass.words[9], c));
-            distance += d * d;
-        }
-        // Nearly identical shown colors cannot encode the previous ink.
-        if (distance >= 256) {
-            pass.words[kFlags] |= 2u;
-            SetReal(pass, 7, Bounded(settings.textHysteresisStrength, 0.0, 0.25, 0.0));
-        }
+    if (hasHistory && needsMask && text.hysteresis) {
+        // Sample::Apply above measures one frame and has no temporal input.
+        auto& pass = passes[composite];
+        pass.words[kFlags] |= 2u;
+        SetReal(pass, 7, Bounded(settings.textHysteresisStrength, 0.0, 0.25, 0.0));
     }
 
     // History is the final output, so temporal blending follows the tone stage.
@@ -1126,6 +1160,8 @@ std::vector<Pass> BuildPasses(const ProcessingSettings& requested, unsigned widt
         SetReal(point, 9, inner * inner);
     }
     if (point.words[kFlags]) add(point);
+    if (needsMask && text.hysteresis)
+        for (auto i = composite + 1; i < passes.size(); ++i) passes[i].words[kFlags] |= kPreserveMask;
     return passes;
 }
 

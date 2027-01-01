@@ -81,12 +81,39 @@ void CheckPasses(Compute& cpu, Compute& candidate, unsigned w, unsigned h) {
     // Seven passes quantize intermediate BGRA8 values independently. A
     // one-level luma difference can span three levels after local contrast.
     compare(s,"text",3);
-    s.enableAdaptiveBinarization = s.enableTwoColorText = s.enableTextHysteresis = true;
+    s.enableTextHysteresis = true;
+    s.strokeWeight = -1;
+    compare(s,"selective thin with mask history",3);
+    const auto thin = actual;
+    s.strokeWeight = 1;
+    compare(s,"selective bold with mask history",3);
+    bool strokeVisible = false;
+    for (std::size_t i = 0; i < actual.size(); ++i)
+        if (i%4 != 3 && thin[i] != actual[i]) strokeVisible = true;
+    Check(strokeVisible, "Selective stroke weight changed only the mask");
+    s.enableAdaptiveBinarization = s.enableTwoColorText = true;
     s.strokeWeight = 1;
     compare(s,"adaptive",2);
+
+    for (const auto width : {2*w, w+w/3}) {
+        const auto height = width == 2*w ? 2*h : h+h/3;
+        Check(Enlarge(cpu,w,h,input,width,height,.7f,expected), "Reference zoom failed");
+        Check(Enlarge(candidate,w,h,input,width,height,.7f,actual), "Zoom failed");
+        int error = 0;
+        for (std::size_t i = 0; i < actual.size(); ++i)
+            error = std::max(error,std::abs(int(expected[i])-int(actual[i])));
+        std::cout << "zoom " << width << "x" << height << " max byte error=" << error << std::endl;
+        Check(error <= 1, "Zoom interpolation differs");
+        Check(Enlarge(candidate,w,h,input,width,height,0.f,actual) && actual != expected, "Zoom strength ignored");
+    }
+    const Image pixel{10,40,250,255};
+    Check(Enlarge(candidate,1,1,pixel,2,2,1.f,actual), "Tiny zoom failed");
+    for (unsigned i = 0; i < 16; ++i) Check(actual[i] == pixel[i%4], "Constant zoom changed");
+    Check(!Enlarge(candidate,w,h,input,w-1,h,1.f,actual), "Accepted a smaller output");
+    Check(!Enlarge(candidate,w,h,input,4096,4096,1.f,actual), "Accepted oversized zoom");
 }
 
-void CheckMailbox() {
+void CheckMailbox(ComputeBackend expectedBackend) {
     PortablePipeline pipeline;
     ProcessingSettings s;
     s.enableTemporalSmoothing = true;
@@ -112,7 +139,7 @@ void CheckMailbox() {
             ++calls;
             Check(std::this_thread::get_id() == owner,"Callback delivered on worker");
             Check(result.success && result.key.epoch == 2 && result.key.sequence == i,"Wrong result");
-            Check(result.backend == ComputeBackend::Cpu,"CPU override ignored");
+            Check(result.backend == expectedBackend,"Requested backend did not run");
             Check(result.composite == (i == 2),"History crossed reset or was lost");
             Check(result.analysis == pixels && result.pixels != pixels,"Analysis must stay neutral");
         });
@@ -131,13 +158,61 @@ void CheckMailbox() {
         drain();
     }
     Check(calls == 10,"Reset lost the next frame");
+
+    s = {};
+    s.enableAutoTextClarity = s.enableSmartSharpen = s.enableSelectiveSharpen = true;
+    s.enableTextHysteresis = true;
+    s.textHysteresisStrength = .25f;
+    s.enableMlSuperRes = true;
+    s.zoomAmount = 1.25f;
+    const auto native = AppearanceSignature(s);
+    s.zoomAmount = 1.33f;
+    Check(native != AppearanceSignature(s), "Zoom crossing reused native scene");
+    PortablePipeline::Key key{4,1,AppearanceSignature(s),61,47,0,1,1,0,true,true};
+    const auto frame = [&](bool expectedHistory) {
+        bool seen = false;
+        pipeline.Submit(key,s,pixels,[&](PortablePipeline::Result&& result) {
+            seen = true;
+            Check(result.success && result.backend == expectedBackend, "Display backend failed");
+            Check(result.composite == expectedHistory, "Ink history crossed a playback boundary");
+            Check(result.analysis == pixels, "Zoom affected OCR input");
+            Check(result.enlarged && result.enlarged->width == 122 && result.enlarged->height == 94,
+                  "Expected a separate zoom image");
+            for (std::size_t i = 3; i < result.pixels.size(); i+=4)
+                Check(result.pixels[i] == 255, "Ink mask leaked into display alpha");
+        });
+        drain();
+        Check(seen,"Playback frame lost");
+        ++key.sequence;
+        key.pts100ns += 330000;
+    };
+    frame(false);
+    frame(true);
+    ++key.request;
+    frame(false);
+    ++key.archive;
+    frame(false);
+    key.pts100ns += 5000000;
+    frame(false);
+    key.pts100ns -= 660000;
+    frame(false);
+    key.playing = false;
+    frame(false);
+    key.playing = true;
+    frame(false);
+    frame(true);
+    s = {};
+    s.enableMlSuperRes = s.mlSuperResUltra1440p = true;
+    key.appearance = AppearanceSignature(s);
+    frame(false);
 }
 } // namespace
 
 int main(int argc, char** argv) {
     const std::string_view backend = argc > 1 ? argv[1] : "cpu";
     auto cpu = CreateCpuCompute();
-    auto candidate = backend == "directcompute" ? CreateDirectXCompute() :
+    auto candidate = backend == "amd" ? CreateAmdCompute() :
+                     backend == "directcompute" ? CreateDirectXCompute() :
                      backend == "vulkan" ? CreateVulkanCompute() : CreateCpuCompute();
     if (!candidate) {
         std::cerr << backend << " unavailable\n";
@@ -145,6 +220,8 @@ int main(int argc, char** argv) {
     }
     CheckPasses(*cpu,*candidate,37,29);
     CheckPasses(*cpu,*candidate,129,74);
-    if (backend == "cpu") CheckMailbox();
+    CheckMailbox(backend == "amd" ? ComputeBackend::Amd :
+                 backend == "directcompute" ? ComputeBackend::DirectX :
+                 backend == "vulkan" ? ComputeBackend::Vulkan : ComputeBackend::Cpu);
     return 0;
 }

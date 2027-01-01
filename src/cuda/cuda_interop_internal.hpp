@@ -52,13 +52,11 @@ inline bool ConsumeInjectedUctFailure(std::atomic<int>& pending)
     }
     return value > 0;
 }
-bool EnsureCudaDriverInitialized();
 } // namespace cuda_interop_internal
 
 using cuda_interop_internal::gInjectedUctTemporalFailures;
 using cuda_interop_internal::gInjectedUctSnapshotFailures;
 using cuda_interop_internal::ConsumeInjectedUctFailure;
-using cuda_interop_internal::EnsureCudaDriverInitialized;
 
 namespace { void ThrowIfCudaFailed(cudaError_t status, const char* message); }
 
@@ -505,28 +503,6 @@ bool SolveRectToQuadHomography(float width, float height, const float2 quad[4], 
     return true;
 }
 
-
-bool QueryDeviceLuid(int deviceId, LUID& luidOut)
-{
-#if defined(CUDA_VERSION) && CUDA_VERSION >= 11030
-    if (!EnsureCudaDriverInitialized()) {
-        return false;
-    }
-
-    CUdevice cuDevice{};
-    if (cuDeviceGet(&cuDevice, deviceId) != CUDA_SUCCESS) {
-        return false;
-    }
-
-    char luidBuffer[sizeof(LUID)] = {};
-    unsigned int nodeMask = 0;
-    if (cuDeviceGetLuid(luidBuffer, &nodeMask, cuDevice) == CUDA_SUCCESS) {
-        std::memcpy(&luidOut, luidBuffer, sizeof(LUID));
-        return true;
-    }
-#endif
-    return false;
-}
 
 // Callers must have proven the stream drained. A mapped mipmapped array is a
 // separate allocation that cudaDestroyExternalMemory does not release, so it

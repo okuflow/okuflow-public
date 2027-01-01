@@ -333,17 +333,11 @@ void UIStateManager::ApplyConfigToUI(const settings::AdvancedConfig& config,
     setChecked(glareSuppressionCheckbox_, config.glareSuppressionEnabled);
     setSlider(glareSuppressionStrengthSlider_, static_cast<int>(std::round(config.glareSuppressionStrength * 100.0f)));
     app_.UpdateControlEnabledStates();
-#if OKUFLOW_ENABLE_TEXT_SR
     setChecked(mlTextSuperResolutionCheckbox_, config.mlSuperResEnabled);
     setSlider(mlTextSuperResolutionStrengthSlider_,
               static_cast<int>(std::round(config.mlSuperResStrength * 100.0f)));
     setChecked(mlTextSuperResolutionPrefer2xCheckbox_, config.mlSuperResPrefer2x);
     setChecked(mlTextSuperResolutionUltra1440pCheckbox_, config.mlSuperResUltra1440p);
-#else
-    setChecked(mlTextSuperResolutionCheckbox_, false);
-    setChecked(mlTextSuperResolutionPrefer2xCheckbox_, false);
-    setChecked(mlTextSuperResolutionUltra1440pCheckbox_, false);
-#endif
     app_.OnTextClarityControlsChanged();
 
     app_.displayColorScheme_ = color_schemes::NormalizeColorScheme(

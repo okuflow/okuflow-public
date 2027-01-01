@@ -396,6 +396,10 @@
             <translation>Potlačit oslnění</translation>
         </message>
         <message>
+            <source>Enhanced zoom</source>
+            <translation>Vylepšené přiblížení</translation>
+        </message>
+        <message>
             <source>NVIDIA Super Resolution</source>
             <translation>NVIDIA Super Resolution</translation>
         </message>

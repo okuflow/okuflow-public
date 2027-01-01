@@ -24,6 +24,7 @@ struct OrtRuntime {
 struct DirectMlAdapter {
     std::string name;
     std::uint64_t luid{}; // (HighPart << 32) | LowPart
+    std::uint32_t vendor{}; // PCI vendor
 };
 
 // Implemented by uct_directml.cpp, which owns the pinned runtime and DXGI.

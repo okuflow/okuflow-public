@@ -169,6 +169,28 @@ function Write-UctNewBytes([string]$Path, [byte[]]$Bytes) {
     Assert-UctRegularPath $Path -File
 }
 
+function Get-UctAmdWeights([hashtable]$Manifest, [hashtable]$Pins, [string]$RepoRoot) {
+    # The embedded recipes are also the runtime's acceptance criteria. Keep
+    # the installer and the optional Tiny/Small model downloads in sync.
+    $header = Join-UctContainedPath $RepoRoot 'src/amd/recipes.hpp'
+    Assert-UctRegularPath $header -File
+    $pattern = '\{"(\w+)", "([0-9a-f]{64})", "([0-9a-f]{64})", (\d+),'
+    $recipes = [regex]::Matches([IO.File]::ReadAllText($header), $pattern)
+    $weights = @($Manifest.files | Where-Object path -CLike 'app/ocr/amd/*')
+    if ($recipes.Count -ne 6 -or $weights.Count -ne 6) { throw 'Expected six packed HIP weight files and recipes.' }
+    foreach ($model in $Pins.models) {
+        $name = if ($model.tier -ceq 'medium') { $model.kind } else { "$($model.kind)_$($model.tier)" }
+        $recipe = @($recipes | Where-Object { $_.Groups[1].Value -ceq $name })
+        $entry = @($weights | Where-Object path -CEQ "app/ocr/amd/$name.bin")
+        if ($recipe.Count -ne 1 -or $entry.Count -ne 1 -or
+            $recipe[0].Groups[2].Value -cne $model.files['inference.onnx'] -or
+            $entry[0].root -cne 'runtime' -or $entry[0].source -cne "amd/$name.bin" -or
+            $entry[0].package -cne 'paddleocr' -or $entry[0].sha256 -cne $recipe[0].Groups[3].Value -or
+            $entry[0].bytes -ne [long]$recipe[0].Groups[4].Value) { throw "HIP recipe mismatch for $name." }
+        @{model=$model; file=$entry[0]}
+    }
+}
+
 function Test-UctPayloadCatalog([hashtable]$Manifest, [string]$RepoRoot) {
     # Model-free parity: read only small tracked catalogs/converter, never ONNX or SDK files.
     $expected = @{}
@@ -223,6 +245,7 @@ function Test-UctPayloadCatalog([hashtable]$Manifest, [string]$RepoRoot) {
     }
     $selected = $bf16.Clone()
     $selected.models = @($bf16.models | Where-Object tier -CEQ 'medium')
+    $selected.amd = @(Get-UctAmdWeights $Manifest $pins $RepoRoot)
     return $selected
 }
 
@@ -238,6 +261,16 @@ function Get-UctModificationBytes([hashtable]$Catalog) {
         $lines += "$($m.role)/$($m.tier): $($m.repository)@$($m.revision)"
         $lines += "  original SHA-256: $($m.sourceSha256)"
         $lines += "  configuration SHA-256: $($m.configSha256)"
+    }
+    $lines += @('', 'OkuFlow modified the following Apache-2.0 PP-OCRv6 weights for AMD HIP.',
+        'tools/amd/prepare.py packs the original ONNX tensors for the embedded kernels,',
+        'including reduced precision and calibrated projections where applicable.',
+        'Tiny and Small require the matching optional original models.')
+    foreach ($weight in $Catalog.amd) {
+        $m = $weight.model
+        $lines += "$($weight.file.path) from $($m.repository)@$($m.revision)"
+        $lines += "  original SHA-256: $($m.files['inference.onnx'])"
+        $lines += "  modified SHA-256: $($weight.file.sha256)"
     }
     return ,([Text.Encoding]::UTF8.GetBytes(($lines -join "`n") + "`n"))
 }

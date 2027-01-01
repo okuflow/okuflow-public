@@ -1,3 +1,4 @@
+#include "cuda_test_device.hpp"
 #include "okuflow/cuda/cuda_kernels.hpp"
 #include "yuv_color_reference.hpp"
 #include <cuda_runtime.h>
@@ -19,8 +20,7 @@ struct DeviceBytes {
 
 int main()
 {
-    int devices = 0;
-    if (cudaGetDeviceCount(&devices) != cudaSuccess || devices == 0) return 77;
+    if (const int result = CheckCudaTestDevice()) return result;
     try {
         // Each color is a 2x2 block; deliberately padded rows exercise both
         // raw converter pitches in addition to matrix and range selection.

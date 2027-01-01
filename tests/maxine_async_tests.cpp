@@ -1,3 +1,4 @@
+#include "cuda_test_device.hpp"
 #include "okuflow/common/maxine_async_producer.hpp"
 #include "maxine_fake_sdk.hpp"
 #include <QCoreApplication>
@@ -105,8 +106,7 @@ void AwaitCleanup(const Module& image,const Module& effects) {
 int main(int argc,char** argv) {
     QCoreApplication app(argc,argv);
     try {
-        int count{}; auto result=cudaGetDeviceCount(&count);
-        if(result==cudaErrorNoDevice || (result==cudaSuccess && !count)) return 77; Cuda(result);
+        if (const int result = CheckCudaTestDevice()) return result;
         qputenv("OKUFLOW_MAXINE_PATH",QFileInfo(QString::fromUtf8(OKUFLOW_MAXINE_FAKE_IMAGE)).absolutePath().toUtf8());
         Module image(OKUFLOW_MAXINE_FAKE_IMAGE), effects(OKUFLOW_MAXINE_FAKE_EFFECTS);
         auto fill=reinterpret_cast<MaxineFakeFillOutput>(GetProcAddress(image.handle,"OkuFlowFakeFillOutput"));

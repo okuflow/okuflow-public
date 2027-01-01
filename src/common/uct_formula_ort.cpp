@@ -527,7 +527,7 @@ Prepared PreparePortable(Model model, const QString& sourceRoot, const QString& 
         const auto definition = Describe(model);
         VerifySources(definition, sourceRoot, cancelled);
         std::vector<Placement> placements;
-        if (first == ComputeBackend::Nvidia || first == ComputeBackend::DirectX) {
+        if (first <= ComputeBackend::DirectX) {
             try {
                 const auto adapters = DirectMlAdapters();
                 if (adapters.empty()) refused += " No hardware adapter is available for DirectML.";

@@ -22,6 +22,10 @@ failed cleanup resources; camera callers must acknowledge release only after
 its completed status. These development changes still require hardware gates.
 
 Current contents:
+- `uct_directml.cpp` and the opt-in `uct_amd.cpp` text sessions, with
+  `uct_onnx_edit.cpp` for in-memory FP16 and best-class graph changes. See
+  [portable backends](../../docs/portable_backends.md) and
+  [native AMD](../../docs/uct_amd.md).
 - bounded TensorRT recognition-group look-ahead using two pinned metadata
   slots and per-group events on the existing worker stream; equal-shape
   groups overlap host merging, while cancellation drains issued work before

@@ -9,19 +9,6 @@ namespace okuflow {
 namespace cuda_interop_internal {
 std::atomic<int> gInjectedUctTemporalFailures{0};
 std::atomic<int> gInjectedUctSnapshotFailures{0};
-bool EnsureCudaDriverInitialized()
-{
-    static std::once_flag initFlag;
-    static CUresult initResult = CUDA_SUCCESS;
-    std::call_once(initFlag, []() {
-        initResult = cuInit(0);
-    });
-    if (initResult != CUDA_SUCCESS) {
-        qWarning() << "cuInit failed" << static_cast<int>(initResult);
-        return false;
-    }
-    return true;
-}
 } // namespace cuda_interop_internal
 
 namespace {
@@ -432,9 +419,12 @@ bool CudaInteropSurface::SelectCudaDeviceMatching(LUID adapterLuid) {
         cudaDeviceProp properties{};
         ThrowIfCudaFailed(cudaGetDeviceProperties(&properties, deviceId), "cudaGetDeviceProperties failed");
 
-        LUID deviceLuid{};
-        if (QueryDeviceLuid(deviceId, deviceLuid) &&
-            std::memcmp(&adapterLuid, &deviceLuid, sizeof(LUID)) == 0) {
+        // The static CUDA runtime already reports the WDDM adapter identity.
+        // Direct Driver API imports would require nvcuda.dll at process start,
+        // before a machine without NVIDIA hardware could choose another backend.
+        static_assert(sizeof(properties.luid) == sizeof(LUID));
+        if (properties.luidDeviceNodeMask != 0 &&
+            std::memcmp(&adapterLuid, properties.luid, sizeof(LUID)) == 0) {
             matched = true;
             matchedProps = properties;
             ThrowIfCudaFailed(cudaSetDevice(deviceId), "cudaSetDevice failed");
