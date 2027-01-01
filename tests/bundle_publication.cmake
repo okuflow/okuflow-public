@@ -68,6 +68,13 @@ if(WIN32)
     set_tests_properties(release_device_contract PROPERTIES TIMEOUT 30 LABELS "headless;packaging"
         REQUIRED_FILES "${PROJECT_SOURCE_DIR}/scripts/test_release_devices.ps1;${CMAKE_CTEST_COMMAND};${PROJECT_SOURCE_DIR}/scripts/run_test_gate.ps1")
 
+    foreach(case IN ITEMS release_evidence windows_publication)
+        add_test(NAME ${case}_contract COMMAND "${OKUFLOW_PWSH_EXECUTABLE}" -NoProfile -File
+            "${PROJECT_SOURCE_DIR}/scripts/test_${case}.ps1")
+        set_tests_properties(${case}_contract PROPERTIES TIMEOUT 60 LABELS "headless;packaging"
+            REQUIRED_FILES "${PROJECT_SOURCE_DIR}/scripts/test_${case}.ps1;${PROJECT_SOURCE_DIR}/scripts/windows-installer/release_evidence.ps1;${PROJECT_SOURCE_DIR}/scripts/publish_windows_release.ps1;${PROJECT_SOURCE_DIR}/scripts/windows-installer/release_targets.json;${PROJECT_SOURCE_DIR}/scripts/windows-installer/github_draft.ps1")
+    endforeach()
+
     add_test(NAME github_draft_contract COMMAND "${OKUFLOW_PWSH_EXECUTABLE}" -NoProfile -File
         "${PROJECT_SOURCE_DIR}/scripts/test_github_draft.ps1")
     set_tests_properties(github_draft_contract PROPERTIES TIMEOUT 30 LABELS "headless;packaging"

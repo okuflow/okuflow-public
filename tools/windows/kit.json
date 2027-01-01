@@ -1,0 +1,130 @@
+{
+  "vct-ATL.Headers.base.zip": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/100d672e790ad9911c93d9a9484cdfef173a038bb80d8455a48773fc5e043169/Microsoft.VC.14.52.ATL.Headers.base.vsix",
+    "sha256": "100d672e790ad9911c93d9a9484cdfef173a038bb80d8455a48773fc5e043169"
+  },
+  "vct-ATL.X64.base.zip": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/b64ab484b51b286e657f7ae0e5aa2be1f2fc70544a77482bd201422e5e32ec76/Microsoft.VC.14.52.ATL.X64.base.vsix",
+    "sha256": "b64ab484b51b286e657f7ae0e5aa2be1f2fc70544a77482bd201422e5e32ec76"
+  },
+  "vct-CRT.Headers.base.zip": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/97fac068e1b7d84d2596394523ffd13f4d93878f7313361d39bbf7579a803fe4/Microsoft.VC.14.52.CRT.Headers.base.vsix",
+    "sha256": "97fac068e1b7d84d2596394523ffd13f4d93878f7313361d39bbf7579a803fe4"
+  },
+  "vct-CRT.Redist.X64.base.zip": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/40d09d7e3ee369b84c7fb47cb76e773c54f2614e24d72fbcbf38a3821f67f86b/Microsoft.VC.14.52.CRT.Redist.X64.base.vsix",
+    "sha256": "40d09d7e3ee369b84c7fb47cb76e773c54f2614e24d72fbcbf38a3821f67f86b"
+  },
+  "vct-CRT.x64.Desktop.base.zip": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/6e94791c63d5bd58f1495e2e0ab6c37756f1b06fc9400ef72c729ea0661413d3/Microsoft.VC.14.52.CRT.x64.Desktop.base.vsix",
+    "sha256": "6e94791c63d5bd58f1495e2e0ab6c37756f1b06fc9400ef72c729ea0661413d3"
+  },
+  "vct-Tools.HostX64.TargetX64.base.zip": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/46b417e6-7d6b-4378-ac91-3797f9bff50f/0386d1aee8fe2a6800220cae6a2d3b68a2e658557b5ac53dd7bf86eee8044605/Microsoft.VC.14.52.Tools.HostX64.TargetX64.base.vsix",
+    "sha256": "0386d1aee8fe2a6800220cae6a2d3b68a2e658557b5ac53dd7bf86eee8044605"
+  },
+  "vct-Tools.HostX64.TargetX64.Res.base.zip": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/46b417e6-7d6b-4378-ac91-3797f9bff50f/653d33eb66df4e71e3bcaedfa00ac0de0e1934b0c2a17ed87e3ad99568c49b59/Microsoft.VC.14.52.Tools.HostX64.TargetX64.Res.base.enu.vsix",
+    "sha256": "653d33eb66df4e71e3bcaedfa00ac0de0e1934b0c2a17ed87e3ad99568c49b59"
+  },
+  "nv-cuda_nvcc.zip": {
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvcc/windows-x86_64/cuda_nvcc-windows-x86_64-13.4.92-archive.zip",
+    "sha256": "23950047aa5405993129a982a99924b4e6d5eb9bc312300030f3afd9b3b49ea4"
+  },
+  "nv-cuda_crt.zip": {
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_crt/windows-x86_64/cuda_crt-windows-x86_64-13.4.92-archive.zip",
+    "sha256": "a38e3aa75e259128a1c7fb46e706182e4babca407cd3f3c447d21ab7fb14c7fd"
+  },
+  "nv-cuda_cudart.zip": {
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-13.4.92-archive.zip",
+    "sha256": "621a70c4778287b1abf8c27c61b841d797fda2aeff01033374dd19624bcfa249"
+  },
+  "nv-cuda_cuobjdump.zip": {
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cuobjdump/windows-x86_64/cuda_cuobjdump-windows-x86_64-13.4.92-archive.zip",
+    "sha256": "ce9b95893719e0b070c6abef2ed90fb2438cfbc4f44e561cd72c933b839c616d"
+  },
+  "nv-libnvvm.zip": {
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/libnvvm/windows-x86_64/libnvvm-windows-x86_64-13.4.92-archive.zip",
+    "sha256": "64fa39ad6332d6c40a02115d64827272f6befbc86e50568254f44d37d924e10b"
+  },
+  "microsoft.windows.sdk.cpp.zip": {
+    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp/10.0.26100.3916/microsoft.windows.sdk.cpp.10.0.26100.3916.nupkg",
+    "sha256": "21dfb5db3397425ee428e0fd54cedc51af52ddd10c82433a7cdb483ecbb284ad"
+  },
+  "microsoft.windows.sdk.cpp.x64.zip": {
+    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp.x64/10.0.26100.3916/microsoft.windows.sdk.cpp.x64.10.0.26100.3916.nupkg",
+    "sha256": "ce31d6d47c1333c79501814538ad5f9dbdfb78ac0123fb0ec7978fccbc6a7e82"
+  },
+  "ort.zip": {
+    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg",
+    "sha256": "57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681"
+  },
+  "ncnnSdk.zip": {
+    "url": "https://github.com/Tencent/ncnn/releases/download/20261020/ncnn-20261020-windows-vs2022.zip",
+    "sha256": "ef9fe4463e5db0f41484ad25e91686e709b91e400858639aed631c280dfa91d4"
+  },
+  "wix.zip": {
+    "url": "https://api.nuget.org/v3-flatcontainer/wix/5.0.2/wix.5.0.2.nupkg",
+    "sha256": "f30ef0c74e2a986126539c5780be93ac24e8136eaf723b1937b26272703ae173"
+  },
+  "tensorrt.zip": {
+    "url": "https://developer.nvidia.com/downloads/compute/machine-learning/tensorrt/11.4.0/zip/TensorRT-Enterprise-11.4.0.106-Windows-amd64-cuda-13.4-Release-external.zip",
+    "sha256": "b6fd86301ad803492adf7a06de29ce45e3968d29637a1437d0fb0994f412c980"
+  },
+  "PowerShell-7.7.1-win-x64.zip": {
+    "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip",
+    "sha256": "8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48"
+  },
+  "MinGit-2.56.1.2-64-bit.zip": {
+    "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
+    "sha256": "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28"
+  },
+  "cmake-3.31.10-windows-x86_64.zip": {
+    "url": "https://github.com/Kitware/CMake/releases/download/v3.31.10/cmake-3.31.10-windows-x86_64.zip",
+    "sha256": "13d1a463d7130df5339baedd63d8ae990aaf385062b2f42f372796143ae94086"
+  },
+  "ninja-win.zip": {
+    "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-win.zip",
+    "sha256": "26a40fa8595694dec2fad4911e62d29e10525d2133c9a4230b66397774ae25bf"
+  },
+  "python.zip": {
+    "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+    "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+  },
+  "qtpdf.7z": {
+    "url": "https://download.qt.io/online/qtsdkrepository/windows_x86/extensions/qtpdf/6120/msvc2022_64/extensions.qtpdf.6120.win64_msvc2022_64/6.12.0-0-202607081026qtpdf-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+    "sha256": "2de49f8cee61bd6d77bbb0fbdc57157340becdb8adb0a4a6dc4bd9ae6639a5d6"
+  },
+  "vct-CRT.x64.Store.base.zip": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/b42af543b1261f0fce5b88fb9fe876c1e3d7579cf768f37cbd676aa571942a07/Microsoft.VC.14.52.CRT.x64.Store.base.vsix",
+    "sha256": "b42af543b1261f0fce5b88fb9fe876c1e3d7579cf768f37cbd676aa571942a07"
+  },
+  "shaderc.conda": {
+    "url": "https://conda.anaconda.org/conda-forge/win-64/shaderc-2026.5-hbf7fae3_0.conda",
+    "sha256": "c85e13f2cfc6c0bc6672d7a43b7baaf175a3fe295e4d45ef2aaadf2876b04849"
+  },
+  "spirv-tools.conda": {
+    "url": "https://conda.anaconda.org/conda-forge/win-64/spirv-tools-2026.5-ha52be66_0.conda",
+    "sha256": "720b222d90cb8948ad4a3820b31245995881b50e3949ae38c05e47486b32f14a"
+  },
+  "glslang.conda": {
+    "url": "https://conda.anaconda.org/conda-forge/win-64/glslang-16.7.0-h5b93b02_1.conda",
+    "sha256": "22e86a37a762fb875c8d75cd8279612bc8925044e9ad003203f98aafd8370366"
+  },
+  "runtime.zip": {
+    "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip",
+    "sha256": "d1259eddbd6dcbceee3ec848373bbd22dffc49961807fea1912e2da29ce61e74"
+  },
+  "vulkan-headers.zip": {
+    "url": "https://codeload.github.com/KhronosGroup/Vulkan-Headers/zip/refs/tags/v1.4.321",
+    "sha256": "cace1d5832fc00287c9b10b27577c41033b2c86434e884eef5c8dcea098d5118"
+  },
+  "nv-cccl.zip": {
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cccl/windows-x86_64/cccl-windows-x86_64-13.3.4.3.1-archive.zip",
+    "sha256": "17d0ca1592c0dfc974a5fc39f470a6b7bae40da239e3e19bd0752017735acbca"
+  },
+  "vct-Microsoft.VisualCpp.Tools.VCVars.zip": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/840b83a36292f9aed8850e22e31fadfad061fdfe505f31347233463c2d3b35a1/Microsoft.VisualCpp.Tools.VCVars.vsix",
+    "sha256": "840b83a36292f9aed8850e22e31fadfad061fdfe505f31347233463c2d3b35a1"
+  }
+}

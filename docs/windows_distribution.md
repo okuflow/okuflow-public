@@ -11,7 +11,7 @@ Published releases do not acquire this feature until rebuilt and released.
 ## Exact package and CUDA provenance (audit RB-001/RB-002)
 
 MSI authoring and extraction execute WiX's own apphost from the SHA-256-pinned
-4.0.6 NuGet archive. The shared resolver checks every extracted file against
+5.0.2 NuGet archive. The shared resolver checks every extracted file against
 that archive before invocation, rejecting changed files and added dependencies.
 It does not resolve a second copy through NuGet feeds or reuse an installed
 shim. Package/version/license pins and the developer-only distribution scope
@@ -57,8 +57,16 @@ Text model combinations in separate tests on generated images. Nine CUDA
 test programs passed on the RTX 4090. The same programs started and returned
 the expected skip code 77 in Windows Sandbox without a loadable NVIDIA
 driver or GPU access. The full build used a PC with the CUDA SDK and an
-RTX 4090. End-to-end compilation on a PC without a physical GPU remains
-untested.
+RTX 4090. The published files came from that build. Publication and
+independent download verification ran on Linux.
+
+A separate build after publication used a local Windows 11 Home VM with a
+software display, 6 GiB of RAM and no physical GPU attached. The executable
+passed checks for all nine CUDA and 17 HIP targets. WiX built 13 cabinets
+and all 221 extracted MSI files matched their original paths and bytes.
+The ZIP also passed entry-by-entry verification. The local rebuild did not
+change the published downloads. See
+[local build instructions](local_builder_inputs.md).
 
 Earlier attempts stopped before upload. Moving temporary test files to
 faster storage resolved three timeouts. A later run completed its tests
@@ -303,109 +311,75 @@ Windows FC otherwise refuses even when copying the same file succeeds.
 
 ### Automated build, package and publication
 
-The x64 release bundle includes CUDA, TensorRT, native AMD HIP, DirectCompute,
-DirectML, Vulkan and CPU support. NVIDIA and AMD drivers come from the user's
-PC. Install the compiler SDKs on the Windows build PC even when it has no GPU.
-The bundle selects the full CUDA architecture list and all 17 HIP targets.
+Use [the local Windows VM builder](local_builder_inputs.md) from Linux or
+run `scripts/build_windows_release.ps1` in a Windows x64 build environment.
+The same MSI and portable ZIP contain every [supported backend](gpu_support.md).
+The compiler runs offline without GPU hardware. Runtime and installer testing
+are independent of the build and of GitHub publication.
 
-Prepare the [Windows AMD tools and weights](uct_amd.md#build) once alongside
-the [existing OCR inputs](uct_distribution.md). These commands assume the
-primary checkout, the x64 VC++ runtime, Python 3.11 with NumPy, ONNX and
-zstandard, and the six original graphs prepared by
-`scripts/prepare_uct_runtime.ps1`. Use a new LLVM directory for first setup.
+1. Build a clean commit. The package mode selects the deployed V1 bridge,
+   CUDA and TensorRT, every AMD target, DirectCompute, DirectML, Vulkan,
+   CPU OCR and the optional Maxine adapter. It verifies the compiled
+   application against the build seal, the nine CUDA targets and all 17
+   HIP kernel sets. It also checks imports, redistribution files, MSI
+   tables and extracted payloads, and every ZIP entry. Use
+   `-AllowUnsignedPreview` only for an explicitly unsigned preview.
+2. Keep the MSI, ZIP, `SHA256SUMS.txt` and **private** `build.json` together.
+   The manifest binds the version, source commit, signing mode, targets and
+   asset hashes. Keep it under the builder's control. Testers need only the
+   relevant files and commit identifier. No earlier MSI, hardware receipt,
+   interactive desktop, Windows Sandbox or WinGet history is required.
+3. Run any desired tests in isolation. When recording a check, use exactly
+   the files exercised. Use a separate receipt per check. For example, after
+   successfully installing and launching the MSI in a clean VM, run the
+   following in PowerShell 7.
 
 ```powershell
-python -B tools/amd/windows_llvm.py --root .work/sdk/llvm-21
-python -B tools/amd/prepare.py --models $env:OKUFLOW_UCT_PAYLOAD_RUNTIME
-$env:CMAKE_ARGS = '-DOKUFLOW_CONTROL_CATALOG_EDITION=v1 -DOKUFLOW_MCP_DEPLOYED_IMAGE_POLICY=ON'
-$env:OKUFLOW_TEST_ORIGINAL_RECORDING_NATIVE = '1'
-scripts\build_release_bundle.bat --compile-only
+. ./scripts/windows-installer/release_evidence.ps1
+$build = Get-Content "$dir/build.json" -Raw | ConvertFrom-Json
+$msi = (Resolve-Path "$dir/OkuFlow-$($build.version)-x64.msi").Path
+New-OkuFlowTestReceipt -SourceCommit $build.sourceCommit -Files @($msi) `
+    -Check 'MSI install and launch in VM' -Result Passed -OutputPath "$dir/install.json"
 ```
 
-Compilation alone stops before testing, staging or publishing. The full command
-builds the shipping, CPU and CUDA presets, tests the release bundle and checks
-the MSI and each ZIP entry. It requires an interactive Windows session for
-the native tests and Windows Sandbox for installer acceptance. Specify the
-matching filtered public commit. Keep notes, previous installers and private
-records outside the tracked tree.
+Use public-safe check names. Receipts are tester statements, with a digest
+to catch accidental changes. They do not authenticate the tester. A matching
+failure stops publication. A skipped, missing, malformed or mismatched check
+cannot confer a pass. A passing check covers only the named operation and
+exact bytes. Preserve the private test logs. Keep the strict test profiles
+in [the test guide](../tests/README.md) for full acceptance.
+
+4. On the host, check out the same clean source. Review release notes outside
+   the tracked tree. Set `$version`, `$dir`, `$notes` and the matching filtered
+   public commit. Omit `TestReceipt` if no tests were run. Review the local
+   verification directory and its per-file `coverage.json` before uploading.
 
 ```powershell
 $release = @{
-    Version = '0.4.5'
-    NotesFile = 'C:\release-notes\0.4.5.md'
-    PreviousInstallerPath = 'C:\release-fixtures\OkuFlow-0.4.4-x64.msi'
-    PublicSourceCommit = $publicCommit
-    AllowUnsignedPreview = $true
+    Version = $version
+    PackageDirectory = $dir
+    NotesFile = $notes
+    # TestReceipt = @("$dir/install.json")
 }
-./scripts/publish_windows_release.ps1 @release -Publish
+./scripts/publish_windows_release.ps1 @release
+./scripts/publish_windows_release.ps1 @release -PublicSourceCommit $publicCommit -PrepareDraft
 ```
 
-The same command works on NVIDIA, AMD and Windows machines without a
-physical GPU, including a first build. Install all the SDKs and payloads
-listed above. The build compiles CUDA kernels for the configured targets
-and generates Radeon code objects offline. No previous GPU run is required.
+The first command is offline. The second requires Git, PowerShell 7 and
+an authenticated GitHub CLI. It checks that public build inputs match,
+refuses a used tag, uploads the three allowlisted files to a draft, then
+downloads and rehashes them. It prints the command to publish the verified
+draft with `scripts/publish_github_draft.ps1`. The approval digest binds the
+draft ID, title, notes, source, tag and asset identities and hashes. For an
+authorized one-step publication use `-Publish` in place of `-PrepareDraft`.
+Inspect any incomplete draft before retrying. Neither operation submits to
+WinGet or the Microsoft Store.
 
-The `windows-release` profile runs the full test inventory. Required native
-GUI, CPU, CUDA architecture and AMD model and code object tests must pass.
-Only named hardware fixtures reporting CTest skip code 77 can be marked
-unavailable. The test ledger keeps the original skips and the release notes
-list the affected checks. Failures, missing tests and skipped required Qt
-rows still block release. Run `windows-cuda` separately for strict NVIDIA
-hardware verification.
-
-**Publish from another computer.** Use `-PrepareDraft` in place of `-Publish`
-to leave a verified GitHub draft. On any PC with Git, PowerShell 7 and the
-authenticated GitHub CLI, run the exact command printed by the build.
-
-```powershell
-pwsh -NoProfile -File scripts/publish_github_draft.ps1 -Version 0.4.5 `
-    -ApprovalSha256 $approvalFromBuild
-```
-
-The first computer downloads and rehashes the three draft files. The second
-checks the draft ID, unused tag, public commit, title, notes, asset IDs, sizes
-and GitHub digests before it publishes that draft as latest. The approval hash
-binds the verified draft and stays outside the public downloads.
-
-The release environment needs three settings that the script does not supply.
-`CMAKE_ARGS` must select the accepted bridge configuration,
-`-DOKUFLOW_CONTROL_CATALOG_EDITION=v1 -DOKUFLOW_MCP_DEPLOYED_IMAGE_POLICY=ON`;
-otherwise the bundle's cache gate refuses after the whole matrix has run.
-`OKUFLOW_TEST_ORIGINAL_RECORDING_NATIVE=1` lets `recording_manager` run its
-native codec row, which the `windows-release` capability profile needs strictly
-`Passed`. The OCR payload and adb roots come from `OKUFLOW_UCT_PAYLOAD_RUNTIME`,
-`OKUFLOW_UCT_PAYLOAD_SDK`, `OKUFLOW_UCT_PAYLOAD_CUDA` and
-`OKUFLOW_PLATFORM_TOOLS_DIR`. An elevated window in the foreground (for example
-Task Manager) makes every native GUI case report a desktop interruption; the
-gate then keeps those rows as blockers for an unchanged test binary, and a
-later full run does not repeat them. Clear them with
-`agent_build.bat --retry-interrupted` or `run_test_gate.ps1 -RecheckAfterRepair`
-from the same environment as the release run, because `PATH` is part of the
-fingerprint.
-
-`-Publish` also requires the tracked disposable Windows VM installer acceptance.
-The command uploads MSI, ZIP and checksums to a draft, downloads and rehashes all
-three, then publishes it as latest. Failed uploads/verification leave a draft;
-inspect it before retrying rather than replacing versioned bytes. Omitting both
-`-Publish` and `-PrepareDraft` prepares local artifacts only. Unsigned publication is explicitly
-labelled an unsigned preview; without that switch a trusted signing identity is
-required. Private logs and receipts stay in the checkout's ignored
-`.build\release-runs`. No winget PR or Store
-submission is made.
-
-The routine GitHub CPU/GUI workflow lacks the full SDK and payload setup
-and disposable installer environment used for shipping downloads.
-Native tests need an explicitly free
-desktop for that run; background operation does not waive that requirement.
-
-First run `scripts/agent_build.bat` and `scripts/build_release_bundle.bat`.
-Use the normal complete test gates, serially on a free desktop. The bundle
-script selects executables from the active CMake generator's output layout;
-stale `Release` directories from another generator cannot override Ninja's
-current executable. It compares both deployed executable hashes to those
-actual outputs. `dist\OkuFlow2` remains the locked-bundle fallback.
-
-Run in PowerShell 7:
+For development, `scripts/build_release_bundle.bat --compile-only` stops before
+staging. The default batch invocation still runs CTest before staging. The
+package builder selects `--package-only` and records no runtime test claims.
+A developer subset or a single GPU build cannot be published as the full
+package. To inspect an MSI separately, run the following in PowerShell 7.
 
 ```powershell
 pwsh -NoProfile -File scripts/build_msi.ps1 -Version 0.2.2
@@ -589,10 +563,10 @@ screenshots, OkuFlow's Debug folder and WinGet's logs, is written under
 `.build\update-sandbox`. The local manifests use WinGet schema 1.28.0, the
 version the community catalog accepts.
 `-Record` writes `scripts/windows-installer/update_acceptance.json`; commit it.
-One accepted run covers five releases. `publish_windows_release.ps1` refuses
-the sixth, or any release after a change to the updater files listed in
-`scripts/windows-installer/update_acceptance.ps1`, until the test is run
-again.
+For WinGet testing, repeat after five releases or a change to an updater
+input listed in `scripts/windows-installer/update_acceptance.ps1`.
+This record applies only to the WinGet update path. The GitHub publisher
+does not require or infer WinGet acceptance.
 
 ## Brand assets
 

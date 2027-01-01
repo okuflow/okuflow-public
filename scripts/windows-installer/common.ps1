@@ -56,7 +56,8 @@ function New-VerifiedBundleSnapshot([string]$BundlePath, [string]$Destination) {
 }
 
 function Get-WindowsSdkTool([string]$Name) {
-    $root = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+    $root = if ($env:OKUFLOW_LOCAL_SDK) { Join-Path $env:OKUFLOW_LOCAL_SDK 'WindowsKits/10/bin' }
+            else { Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin' }
     $path = Get-ChildItem -LiteralPath $root -Directory | Where-Object {$_.Name -match '^10\.'} |
         Sort-Object {[version]$_.Name} -Descending | ForEach-Object {Join-Path $_.FullName "x64\$Name"} |
         Where-Object {Test-Path -LiteralPath $_ -PathType Leaf} | Select-Object -First 1

@@ -2,6 +2,7 @@
 
 OkuFlow chooses image processing and text recognition independently. A working
 GPU effect does not establish that an OCR model runs on that adapter.
+See [GPU families, features and fallback limits](gpu_support.md).
 
 | Workload | Automatic order |
 | --- | --- |

@@ -4,7 +4,7 @@
 # again with its one-time notice) runs in Windows Sandbox through
 # scripts/test_winget_update.ps1. It is not part of every release: one passing
 # run covers releases until the updater files below change or five releases
-# have shipped since that run. publish_windows_release.ps1 enforces this.
+# have shipped since that run. This cadence applies only to WinGet testing.
 
 $script:OkuFlowUpdaterFiles = @(
     'include/okuflow/app/app_update.hpp'

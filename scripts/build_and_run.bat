@@ -11,6 +11,7 @@ set "BUILD_DIR=%ROOT_DIR%\.work\build\dev"
 if defined OKUFLOW_WORK_DIR for %%I in ("%OKUFLOW_WORK_DIR%\build\dev") do set "BUILD_DIR=%%~fI"
 set QT_PREFIX_DEFAULT=C:\Qt\6.12.0\msvc2022_64
 
+if /I "%OKUFLOW_ENABLE_CUDA%"=="OFF" set "BUILD_DIR=%BUILD_DIR%-cpu"
 if not exist "%BUILD_DIR%" (
     mkdir "%BUILD_DIR%"
 )
@@ -52,6 +53,10 @@ if defined QT_PREFIX (
 
 if not defined QT_BIN_DIR if exist "%QT_PREFIX_DEFAULT%" call :resolve_qt_bindir "%QT_PREFIX_DEFAULT%"
 
+rem Ordinary app builds use the same target list as distribution. Keep the
+rem explicit CPU-only developer override isolated from the release preset.
+set "APP_PRESET=--preset msvc-release"
+if /I "%OKUFLOW_ENABLE_CUDA%"=="OFF" set "APP_PRESET=--preset msvc-cpu -DOKUFLOW_ENABLE_TESTS=OFF"
 set "CMAKE_EXTRA_ARGS=%CMAKE_ARGS%"
 if not defined OKUFLOW_ENABLE_CUDA set "OKUFLOW_ENABLE_CUDA=ON"
 if not defined OKUFLOW_ENABLE_TEXT_SR set "OKUFLOW_ENABLE_TEXT_SR=ON"
@@ -70,7 +75,7 @@ set "VSCMD_SKIP_SENDTELEMETRY=1"
 call "%VSDEVCMD%" -no_logo -arch=x64 -host_arch=x64 >nul
 if errorlevel 1 goto :fail
 
-cmake -S "%ROOT_DIR%" -B "%BUILD_DIR%" -G Ninja -DCMAKE_BUILD_TYPE=Release %CMAKE_QT_ARGS% %CMAKE_EXTRA_ARGS%
+cmake %APP_PRESET% -S "%ROOT_DIR%" -B "%BUILD_DIR%" %CMAKE_QT_ARGS% %CMAKE_EXTRA_ARGS%
 if errorlevel 1 goto :fail
 
 cmake --build "%BUILD_DIR%"

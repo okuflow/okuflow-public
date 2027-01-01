@@ -18,7 +18,7 @@ Point a webcam, a document camera or your phone at the board. OkuFlow magnifies 
 | --- | --- |
 | Desktop | Windows 10 and 11, x64, on laptops and desktop PCs |
 | Cameras | Compatible USB/document cameras; optional Android USB companion in testing |
-| Enhancement | CUDA, DirectCompute or Vulkan accelerate the image, with CPU fallback |
+| Enhancement | CUDA, AMD HIP, DirectCompute or Vulkan accelerate the image, with CPU fallback |
 | Languages | 25 interface languages, including Dutch, with system default and a saved choice |
 | Cost | Free and open source; hardware and optional AI provider access are separate |
 
@@ -123,7 +123,7 @@ You need three things:
    - **Portable ZIP**. Extract the complete [portable ZIP](https://github.com/okuflow/okuflow-public/releases/download/v0.4.5/OkuFlow-0.4.5-windows-x64.zip) and run `oku_flow.exe`. Keep its adjacent runtime files together.
 
 2. **A compatible camera.** Use a USB or document camera with Windows Media Foundation support, or the optional Android companion described below.
-3. **Graphics support.** A compatible NVIDIA card can use CUDA and TensorRT. Other Windows GPUs can accelerate image effects with DirectCompute or Vulkan. Ultra Clear Text tries DirectML, then Vulkan with the included medium models. A CPU fallback keeps both features available when GPU processing fails, though it can be slower. The viewer still needs Direct3D 12. Enhanced zoom improves magnified views on the portable backends. NVIDIA Super Resolution requires the optional NVIDIA runtime. Release builds also support native Radeon HIP effects and text recognition when the AMD display driver provides HIP.
+3. **Graphics support.** The same Windows x64 download supports NVIDIA CUDA and TensorRT, AMD HIP and generic GPU processing on compatible Intel, AMD and NVIDIA hardware. Effects and Ultra Clear Text have CPU fallbacks. The viewer requires Direct3D 12. See the [graphics card and feature table](docs/gpu_support.md) for model families, optional features and tested cards.
 
 **v0.4.5 is an unsigned preview.** Windows SmartScreen may say "Windows protected your PC"; select **More info**, then **Run anyway**. Check the [release notes and known issues](https://github.com/okuflow/okuflow-public/releases/tag/v0.4.5) before installing. Development documentation may describe changes newer than this download.
 

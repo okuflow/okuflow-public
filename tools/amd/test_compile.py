@@ -13,8 +13,9 @@ import unittest
 from unittest.mock import patch
 
 if __package__:
-    from . import compile as compiler
+    from . import check_release, compile as compiler
 else:
+    import check_release
     import compile as compiler
 
 
@@ -249,6 +250,17 @@ class DensePointwise(unittest.TestCase):
                 compiler.check_lds(text + "\n" + extra, "gfx1034", require_dense=True)
         with self.assertRaisesRegex(ValueError, "lacks a reachable FP16 dot"):
             self.check("gfx1034", "s_endpgm", DOT)
+
+
+class EmbeddedRelease(unittest.TestCase):
+    def test_embedded_targets(self):
+        objects = [fixture(t, ocr=True) for t in compiler.MACHINES]
+        image = b"MZ" + b"padding".join(objects)
+        self.assertEqual(check_release.verify(image), sorted(compiler.MACHINES))
+        for bad in (image[:-1], image + objects[0], b"".join(objects[1:]),
+                    fixture("gfx1030") + b"".join(objects[1:])):
+            with self.assertRaises(ValueError):
+                check_release.verify(bad)
 
 
 class Targets(unittest.TestCase):

@@ -4,6 +4,14 @@ The `tests/data` fixtures are not included in the public source. When they are
 absent, CTest disables the cases that declare them as required files; the
 provenance and regeneration commands below still describe each fixture.
 
+The [package and publication workflow](../docs/windows_distribution.md#automated-build-package-and-publication)
+uses separate test evidence. Run the full profiles below to establish runtime
+coverage. The package-only build never claims those tests. The headless
+`release_evidence_contract` and `windows_publication_contract` check exact
+per-file reports, optional receipts and a simulated GitHub upload and download.
+Run `python3 -B -m unittest tools.windows.test_local tools.amd.test_compile`
+on the host for the transfer, architecture and HIP object checks.
+
 The headless `codex_agent_profile_contract` and `assistive_preparation.coding*`
 cases check the coding child and workspace with a fake app-server. They cover
 empty and disabled inventories, failed startup checks, partial or active
@@ -33,7 +41,7 @@ current, failed, restart required) and reopens OkuFlow except for a restart.
 `main_window_interactions.updateButtonFitsTopLeftChrome` keeps the top-left
 Update button inside the minimum viewport in English, Turkish and German, and
 checks that a newly found update reveals faded Simple-mode chrome.
-`update_acceptance_contract` checks the release cadence rule below. The full
+`update_acceptance_contract` checks the optional WinGet test cadence. The full
 upgrade itself runs only in Windows Sandbox:
 
 ```powershell
@@ -745,7 +753,7 @@ Every native GUI executable also acquires the same per-session named mutex
 process. This does not reserve the desktop against a person or browser; arrange
 a free desktop and never run browser automation concurrently.
 
-The tracked build and bundle scripts call `scripts/run_test_gate.ps1`, which
+The tracked test matrix and default bundle invocation call `scripts/run_test_gate.ps1`, which
 archives each CTest invocation's JUnit and console output under the
 checkout's `.build\test-evidence\` (an absolute `OKUFLOW_TEST_EVIDENCE_ROOT`
 overrides it). Native tests write their evidence below the same root. Evidence is stored per test, build
@@ -911,7 +919,7 @@ executables of unselected tests are allowed and unknown names or labels fail.
 A scoped pass never establishes the release gate. `-ExcludeGui` is explicitly
 partial; a later matching whole-suite resume fills in GUI entries. A complete
 gate still requires the shipping compile, CPU and CUDA suites, and independent
-bundle CTest before publishing. The bundle's existing emergency test bypass
+bundle CTest for full test acceptance. The bundle's existing emergency test bypass
 remains visibly untested.
 
 The CUDA step of `scripts/agent_build.bat` runs only what the CPU suite cannot
@@ -2165,12 +2173,12 @@ inside a successfully exercised H.264 fixture is reported separately by that
 fixture. `windows-cuda-kernels` permits the CUDA delta selection but still
 requires each of its six registered cases in that selection to pass.
 
-Full bundles use `windows-release` on all PCs. It requires the CPU checks,
+Full bundle tests use `windows-release` on all PCs. It requires the CPU checks,
 offline CUDA architecture coverage, AMD object and model checks and CPU
 effects. It also requires registration and execution of the CUDA, Maxine,
 GPU codec, GPU scene, portable effects and HIP runtime fixtures. Only those
 device fixtures may report `Unavailable` via CTest return code 77. Failures,
-disabled cases, regex skips and skipped required Qt rows still block release.
+disabled cases, regex skips and skipped required Qt rows still block test acceptance.
 The strict CUDA profiles remain available for hardware verification.
 
 The bundle script chooses CPU or full release checks from its build and the

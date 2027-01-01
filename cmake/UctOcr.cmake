@@ -19,7 +19,11 @@ function(okuflow_configure_ocr target)
         endif()
     endforeach()
     target_compile_definitions(${target} PRIVATE OKUFLOW_ENABLE_CUDA=$<BOOL:${OKUFLOW_ENABLE_CUDA}>)
-    set(OKUFLOW_UCT_SDK_ROOT "${PROJECT_SOURCE_DIR}/.build/ocr-deps" CACHE PATH "Private pinned OCR development SDK cache")
+    set(_sdk_default "${PROJECT_SOURCE_DIR}/.build/ocr-deps")
+    if(NOT "$ENV{OKUFLOW_UCT_PAYLOAD_SDK}" STREQUAL "")
+        set(_sdk_default "$ENV{OKUFLOW_UCT_PAYLOAD_SDK}")
+    endif()
+    set(OKUFLOW_UCT_SDK_ROOT "${_sdk_default}" CACHE PATH "Private pinned OCR development SDK cache")
     set(ort_headers "")
     foreach(_ort_candidate IN ITEMS
         "${OKUFLOW_SHARED_WORK_DIR}/sdk/microsoft.ml.onnxruntime.directml.1.24.4/build/native/include"

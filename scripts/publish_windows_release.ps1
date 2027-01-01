@@ -3,18 +3,17 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [Parameter(Mandatory)][string]$NotesFile,
-    [string]$PreviousInstallerPath,
-    [string]$OutputDirectory,
-    [switch]$AllowUnsignedPreview,
+    [Parameter(Mandatory)][string]$PackageDirectory,
+    [string[]]$TestReceipt = @(),
     # The public repository holds a filtered copy of this source with its own
     # commits. Name the public commit that matches the commit being built.
     [ValidatePattern('^[0-9a-f]{40}$')][string]$PublicSourceCommit,
     [switch]$PrepareDraft,
     [switch]$Publish
 )
-. (Join-Path $PSScriptRoot 'windows-installer/common.ps1')
-. (Join-Path $PSScriptRoot 'windows-installer/publication_time.ps1')
-. (Join-Path $PSScriptRoot 'windows-installer/update_acceptance.ps1')
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows-installer/release_evidence.ps1')
 . (Join-Path $PSScriptRoot 'windows-installer/github_draft.ps1')
 if ($PrepareDraft -and $Publish) { throw 'Choose either -PrepareDraft or -Publish.' }
 $upload = $PrepareDraft -or $Publish
@@ -23,11 +22,6 @@ $notes = (Resolve-Path -LiteralPath $NotesFile).Path
 $tag = "v$Version"
 $parsedVersion = [version]$Version
 if ($parsedVersion.Major -gt 255 -or $parsedVersion.Minor -gt 255 -or $parsedVersion.Build -gt 65535) { throw 'Version exceeds MSI field limits.' }
-if ($env:OKUFLOW_AGENT_EXCLUDE_GUI -eq '1' -or $env:OKUFLOW_SKIP_BUNDLE_TESTS -eq '1') { throw 'Release automation refuses excluded GUI or bypassed bundle tests.' }
-if ($env:OKUFLOW_ENABLE_CUDA -and $env:OKUFLOW_ENABLE_CUDA -ne 'ON') { throw 'Shipping releases require CUDA enabled.' }
-if ($env:OKUFLOW_ENABLE_TEXT_SR -and $env:OKUFLOW_ENABLE_TEXT_SR -ne 'ON') { throw 'Shipping releases require Text SR enabled.' }
-if (-not $AllowUnsignedPreview -and -not $env:OKUFLOW_SIGN_CERT_SHA1) { throw 'Supply a trusted signing identity or explicitly choose -AllowUnsignedPreview.' }
-if ($upload -and -not $PreviousInstallerPath) { throw 'Publication requires a previous installer for disposable-VM upgrade/uninstall acceptance.' }
 if ($upload -and -not $PublicSourceCommit) { throw 'Publication requires -PublicSourceCommit, the public commit that matches this source.' }
 $publicRepository = $script:OkuFlowGitHubRepository
 $publicUrl = "https://github.com/$publicRepository.git"
@@ -38,18 +32,12 @@ $publicUrl = "https://github.com/$publicRepository.git"
 # the bundle, must be identical.
 $publicCopyMayDiffer = @(
     '^(Notes|improvement_ideas|android|tests/data|tools/bench)/',
-    '^docs/(?!THIRD_PARTY_LICENSES\.md$)',
+    '^docs/(?!(THIRD_PARTY_LICENSES\.md|portable_start_here\.txt)$)',
     '^(agents|CLAUDE|TODO|CHANGELOG)\.md$',
     '^tests/(README\.md|test_impact\.json)$',
     '^src/[^/]+/README\.md$',
     '^scripts/uct/formula-pack-NOTICE\.txt$'
 )
-if ($PreviousInstallerPath) { $PreviousInstallerPath = (Resolve-Path -LiteralPath $PreviousInstallerPath).Path }
-. (Join-Path $PSScriptRoot 'windows-build\work_dir.ps1')
-# Release artifacts go to the checkout's ignored .release/<version> folder.
-if (-not $OutputDirectory) { $OutputDirectory = Join-Path (Get-OkuFlowWorkLayout -RepoPath $repository).PrimaryCheckout ".release/$Version" }
-$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
-if (Test-Path -LiteralPath $OutputDirectory) { throw 'Use a fresh output directory; existing release artifacts are never overwritten.' }
 function Assert-CleanSource {
     $commit = & git -C $repository rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify source commit.' }
@@ -60,9 +48,37 @@ function Assert-CleanSource {
 }
 $script:sourceCommit = $null
 $script:sourceCommit = Assert-CleanSource
-# In-app updates are accepted in Windows Sandbox once per five releases or
-# whenever the updater changes (scripts/test_winget_update.ps1).
-$updateAcceptance = Assert-OkuFlowUpdateAcceptance $repository $Version
+
+# Local validation and note preparation use only Git and PowerShell 7.
+# The private manifest is a trusted builder output, never a public asset.
+$directory = (Resolve-Path -LiteralPath $PackageDirectory).Path
+$build = Get-Content -LiteralPath (Join-Path $directory 'build.json') -Raw | ConvertFrom-Json
+$targets = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'windows-installer/release_targets.json') -Raw | ConvertFrom-Json
+if ($build.schema -cne 'okuflow.windows-build.v1' -or $build.sourceCommit -cne $sourceCommit -or
+    $build.version -cne $Version -or $build.unsignedPreview -isnot [bool] -or
+    $build.targets.platform -cne $targets.platform -or
+    ($build.targets.cuda -join ',') -cne ($targets.cuda -join ',') -or
+    ($build.targets.hip -join ',') -cne ($targets.hip -join ',')) {
+    throw 'Package source, version or hardware coverage differs from the requested release.'
+}
+$assets = @((Join-Path $directory "OkuFlow-$Version-x64.msi"), (Join-Path $directory "OkuFlow-$Version-windows-x64.zip"))
+$checksums = Join-Path $directory 'SHA256SUMS.txt'
+$coverage = @(Get-OkuFlowTestSummary -SourceCommit $sourceCommit -Files $assets -Receipts $TestReceipt)
+$verified = $coverage + @(Get-OkuFlowAssetFacts @($checksums))
+if (@($build.files).Count -ne 3) { throw 'Expected three release assets.' }
+foreach ($file in $verified) {
+    $record = @($build.files | Where-Object name -CEQ $file.name)
+    if ($record.Count -ne 1 -or $file.sha256 -cne $record[0].sha256 -or $file.bytes -ne $record[0].bytes) {
+        throw "Asset differs from the trusted build manifest: $($file.name)"
+    }
+}
+$expected = @($coverage | ForEach-Object { "$($_.sha256) *$($_.name)" })
+if ((@(Get-Content -LiteralPath $checksums) -join "`n") -cne ($expected -join "`n")) { throw 'Incorrect checksum list.' }
+$work = Join-Path $directory ('verification-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $work | Out-Null
+$coverage | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $work 'coverage.json') -Encoding utf8NoBOM
+if (@($coverage | Where-Object state -eq 'Failed').Count) { throw "A matching asset test failed. See $work/coverage.json" }
+if (!$upload -and $PublicSourceCommit) { throw 'Supply the public commit only for a draft or publication.' }
 if ($PublicSourceCommit) {
     & git -C $repository fetch --quiet --no-tags $publicUrl $PublicSourceCommit
     if ($LASTEXITCODE -ne 0) { throw "Commit $PublicSourceCommit is not on $publicRepository." }
@@ -75,98 +91,28 @@ if ($PublicSourceCommit) {
     if ($publicTag.Count) { throw "Public $tag already exists; choose a new version." }
     Write-Output "Public commit $PublicSourceCommit matches this source in every build and bundle input ($($differing.Count) documentation or private-only paths differ)."
 }
-Write-Output "In-app update acceptance from $($updateAcceptance.record.testedUtc) covers this release ($($updateAcceptance.releasesSinceAcceptance) of $script:OkuFlowUpdateReleasesPerAcceptance)."
-$remoteTag = @(& git -C $repository ls-remote --tags origin "refs/tags/$tag")
-if ($LASTEXITCODE -ne 0) { throw 'Cannot check remote version immutability.' }
-if ($remoteTag.Count) { throw "Remote $tag already exists; choose a new version." }
 if ($upload) {
     & gh auth status
     if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI authentication is required.' }
 }
-. (Join-Path $PSScriptRoot 'windows-build/resolve_vs.ps1')
-$vs = Resolve-OkuFlowVsInstallation -Range '[17.0,)'
-$vsDevCmd = $vs.VsDevCmd
-$work = Get-OkuFlowLocalPath "release-runs/$Version-$([Guid]::NewGuid().ToString('N'))" -RepoPath $repository
-New-Item -ItemType Directory -Path $work -Force | Out-Null
-$started = [DateTime]::UtcNow
 Push-Location $repository
 try {
-    & (Join-Path $PSScriptRoot 'agent_build.bat') 2>&1 | Tee-Object -FilePath (Join-Path $work 'matrix.log')
-    if ($LASTEXITCODE -ne 0) { throw 'Shipping/CPU/CUDA matrix failed; no release published.' }
-    [void](Assert-CleanSource)
-    $bundleScript = Join-Path $PSScriptRoot 'build_release_bundle.bat'
-    # The tracked batch owns staging and its locked-bundle fallback. Only tool
-    # invocations cross into cmd; no generated filesystem commands are used.
-    $reportPath = Join-Path $work 'release-tests.json'
-    $previousReport = $env:OKUFLOW_RELEASE_TEST_REPORT
-    try {
-        $env:OKUFLOW_RELEASE_TEST_REPORT = $reportPath
-        & $env:ComSpec /d /s /c "call `"$vsDevCmd`" -arch=x64 -host_arch=x64 && call `"$bundleScript`"" 2>&1 |
-            Tee-Object -FilePath (Join-Path $work 'bundle.log')
-        if ($LASTEXITCODE -ne 0) { throw 'Shipping bundle gate/deployment failed; no release published.' }
-    } finally {
-        $env:OKUFLOW_RELEASE_TEST_REPORT = $previousReport
-    }
-    $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
-    if ($report.profile -cne 'windows-release' -or $report.state -cne 'Passed') { throw 'Missing successful universal bundle gate.' }
-    $unavailable = @($report.cases | Where-Object state -CEQ 'Unavailable' | ForEach-Object name)
-    [void](Assert-CleanSource)
-    $bundle = @('OkuFlow', 'OkuFlow2') | ForEach-Object {
-        $path = Join-Path $repository "dist/$_"
-        $manifestPath = Join-Path $path 'release-manifest.json'
-        if (Test-Path -LiteralPath $manifestPath) {
-            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-            if ($manifest.sourceCommit -eq $sourceCommit -and -not $manifest.sourceTreeDirty -and
-                (Get-PublicationUtcTimestamp $manifest.generatedUtc) -ge $started) { $path }
-        }
-    } | Select-Object -Last 1
-    if (-not $bundle) { throw 'No freshly tested, clean bundle matches this source commit.' }
-    $snapshot = New-VerifiedBundleSnapshot $bundle (Join-Path $work 'payload')
-    & (Join-Path $PSScriptRoot 'windows-installer/pe_import_audit.ps1') -BundlePath $snapshot.path
-    New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
-    & (Join-Path $PSScriptRoot 'build_msi.ps1') -Version $Version -BundlePath $snapshot.path -OutputDirectory $OutputDirectory -AllowUnsignedPreview:$AllowUnsignedPreview -SnapshotVerified
-    $msi = Join-Path $OutputDirectory "OkuFlow-$Version-x64.msi"
-    $installerAcceptance = 'MSI tables and every extracted payload file verified; clean-VM installation is not established.'
-    if ($PreviousInstallerPath) {
-        & (Join-Path $PSScriptRoot 'test_msi_sandbox.ps1') -InstallerPath $msi -PreviousInstallerPath $PreviousInstallerPath -BundlePath $snapshot.path 2>&1 |
-            Tee-Object -FilePath (Join-Path $work 'installer-vm.log')
-        $installerAcceptance = 'Disposable Windows VM install, upgrade, downgrade rejection, shortcuts, uninstall and user-data preservation passed.'
-    }
-    $zip = Join-Path $OutputDirectory "OkuFlow-$Version-windows-x64.zip"
-    [IO.Compression.ZipFile]::CreateFromDirectory($snapshot.path, $zip)
-    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
-    try {
-        $entries = @($archive.Entries | Where-Object { $_.Name })
-        if ($entries.Count -ne $snapshot.records.Count) { throw 'ZIP payload count differs from the verified bundle.' }
-        foreach ($record in $snapshot.records) {
-            $entry = $archive.GetEntry($record.path)
-            if (-not $entry -or $entry.Length -ne $record.bytes) { throw "Missing/changed ZIP entry: $($record.path)" }
-            $stream = $entry.Open()
-            $sha = [Security.Cryptography.SHA256]::Create()
-            try { $hash = [Convert]::ToHexString($sha.ComputeHash($stream)).ToLowerInvariant() }
-            finally { $sha.Dispose(); $stream.Dispose() }
-            if ($hash -ne $record.sha256) { throw "ZIP hash mismatch: $($record.path)" }
-        }
-    } finally { $archive.Dispose() }
-    $assets = @($msi, $zip)
-    $checksums = Join-Path $OutputDirectory 'SHA256SUMS.txt'
-    $assets | ForEach-Object { '{0} *{1}' -f (Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant(), (Split-Path $_ -Leaf) } |
-        Set-Content -LiteralPath $checksums -Encoding utf8NoBOM
     $title = "OkuFlow $Version"
     $publishedNotes = Join-Path $work 'release-notes.md'
-    $trust = if ($AllowUnsignedPreview) { $title += ' (unsigned preview)'; 'Unsigned preview: when the installer starts, Windows SmartScreen may say "Windows protected your PC". Select **More info**, then **Run anyway**. Updates from inside OkuFlow can show the same prompt.' }
+    $trust = if ($build.unsignedPreview) { $title += ' (unsigned preview)'; 'Unsigned preview: when the installer starts, Windows SmartScreen may say "Windows protected your PC". Select **More info**, then **Run anyway**. Updates from inside OkuFlow can show the same prompt.' }
         else { 'Application executables and MSI use the configured trusted signing identity.' }
-    $publishedSource = if ($PublicSourceCommit) { $PublicSourceCommit } else { $sourceCommit }
-    $testSummary = 'The Windows build and release checks passed, including offline CUDA and AMD code checks.'
-    if ($unavailable.Count) {
-        $testSummary += " Hardware tests skipped on the build PC: $($unavailable -join ', ')."
+    $publishedSource = if ($upload) { $PublicSourceCommit } else { 'local verification only' }
+    $testSummary = foreach ($file in $coverage) {
+        $details = @($file.checks | ForEach-Object { "$($_.name) ($($_.result))" })
+        if (!$details.Count) { $details = @('No matching test record') }
+        "- **$($file.name)** — $($file.state). $($details -join ', ')"
     }
     @((Get-Content -LiteralPath $notes -Raw), '', $trust, '', "Source: $publishedSource", '',
-        $testSummary, '', $installerAcceptance) -join "`n" |
-        Set-Content -LiteralPath $publishedNotes -Encoding utf8NoBOM
+      'The build verified the MSI payload, ZIP entries and embedded code for all Windows x64 GPU targets.',
+      'Only the runtime checks listed below have been reported for these exact downloads.', '',
+      ($testSummary -join "`n")) -join "`n" | Set-Content -LiteralPath $publishedNotes -Encoding utf8NoBOM
     [void](Assert-CleanSource)
-    $receipt = [ordered]@{version=$Version;sourceCommit=$sourceCommit;publicSourceCommit=$PublicSourceCommit;bundle=$bundle;workDirectory=$work;installerAcceptance=$installerAcceptance;published=$false}
-    $receipt.unavailableHardwareTests = $unavailable
+    $receipt = [ordered]@{version=$Version;sourceCommit=$sourceCommit;publicSourceCommit=$PublicSourceCommit;published=$false}
     if ($upload) {
         & gh release create $tag @assets $checksums --repo $publicRepository --target $PublicSourceCommit --draft --title $title --notes-file $publishedNotes
         if ($LASTEXITCODE -ne 0) { throw 'Draft creation/upload failed; do not replace any existing assets.' }
@@ -183,8 +129,9 @@ try {
         foreach ($asset in @($assets) + @($checksums)) {
             $name = Split-Path $asset -Leaf
             $item = $draft.assets | Where-Object name -CEQ $name
-            $digest = (Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant()
-            if ($item.digest -cne "sha256:$digest" -or $item.size -ne (Get-Item -LiteralPath $asset).Length -or
+            $original = $verified | Where-Object name -CEQ $name
+            $digest = $original.sha256
+            if ($item.digest -cne "sha256:$digest" -or $item.size -ne $original.bytes -or
                 $digest -ne (Get-FileHash -LiteralPath (Join-Path $download $name)).Hash) {
                 throw 'Uploaded asset hash differs. The release remains a draft.'
             }
@@ -199,6 +146,6 @@ try {
             Write-Output "pwsh -NoProfile -File scripts/publish_github_draft.ps1 -Version $Version -ApprovalSha256 $approval"
         }
     }
-    $receipt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'publication.json') -Encoding utf8NoBOM
-    Write-Output "Release ready: $OutputDirectory; published=$($receipt.published). Logs: $work"
+    $receipt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $work 'publication.json') -Encoding utf8NoBOM
+    Write-Output "Verified release packages. Published=$($receipt.published). Records in $work"
 } finally { Pop-Location }

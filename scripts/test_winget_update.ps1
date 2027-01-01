@@ -23,7 +23,7 @@ opens it on the current desktop instead, for watching a run.
 
 Nothing is installed on this PC. -Record writes
 scripts/windows-installer/update_acceptance.json after a pass; commit it so
-publish_windows_release.ps1 accepts the next releases (see update_acceptance.ps1).
+the WinGet test cadence can be checked separately (see update_acceptance.ps1).
 #>
 [CmdletBinding()]
 param(

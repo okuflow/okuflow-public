@@ -227,3 +227,23 @@ if ($MyInvocation.InvocationName -ne '.') {
     }
     if ($Json) { $vs | ConvertTo-Json -Depth 4; exit 0 }
 }
+
+# A relocatable kit has no registered VsDevCmd. Verify the selected x64 tools
+# against the pinned MSVC package before allowing it to replace discovery.
+function Get-OkuFlowKitTools {
+    $sdkRoot = (Resolve-Path -LiteralPath $env:OKUFLOW_LOCAL_SDK).Path
+    $bin = Join-Path $sdkRoot 'VC/Tools/MSVC/14.52.37025/bin/Hostx64/x64'
+    $pins = @{
+        'cl.exe' = 'd8c46a127d398eba987caecda686ec54f8563774535d364a784aaffac7daadee'
+        'link.exe' = '5aaf9365fabd86eb2a7f3fccd85c835e1453c462a93d44270058ba583414c276'
+        'dumpbin.exe' = '91fb8a48a31959b2e27a605615fe20a1fac1293a43d2aa5385a190e02363b4da'
+    }
+    foreach ($name in $pins.Keys) {
+        $expected = Join-Path $bin $name
+        if ((Get-Command $name -CommandType Application -ErrorAction Stop).Source -ne $expected -or
+            (Get-FileHash -LiteralPath $expected).Hash -ne $pins[$name]) {
+            throw "Incorrect compiler kit tool or search path for $name"
+        }
+    }
+    [pscustomobject]@{InstallationPath=$sdkRoot; DumpbinPath=(Join-Path $bin 'dumpbin.exe')}
+}

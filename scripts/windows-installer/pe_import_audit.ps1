@@ -79,7 +79,7 @@ function Invoke-OkuFlowPeImportAudit {
         [string[]]$BundleDllNames = @(),
         [string]$AuditCachePath = ''
     )
-    $vs = Resolve-OkuFlowVsInstallation -Range '[17.0,)'
+    $vs = if ($env:OKUFLOW_LOCAL_SDK) { Get-OkuFlowKitTools } else { Resolve-OkuFlowVsInstallation -Range '[17.0,)' }
     if (-not $vs.DumpbinPath) { throw 'dumpbin.exe is unavailable for PE import auditing.' }
 
     $bundleSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

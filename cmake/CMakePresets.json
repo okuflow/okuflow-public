@@ -27,13 +27,18 @@
     },
     {
       "name": "msvc-release",
-      "displayName": "MSVC Release (CUDA)",
+      "displayName": "MSVC Release (all Windows x64 backends)",
       "inherits": "msvc-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "OKUFLOW_ENABLE_CUDA": "ON",
         "OKUFLOW_ENABLE_TEXT_SR": "ON",
         "OKUFLOW_ENABLE_TESTS": "OFF",
+        "OKUFLOW_ENABLE_AMD": "ON",
+        "OKUFLOW_AMD_TARGETS": "",
+        "OKUFLOW_REQUIRE_PORTABLE_GPU": "ON",
+        "OKUFLOW_UCT_REQUIRE_PADDLE_CPU": "ON",
+        "OKUFLOW_UCT_REQUIRE_TENSORRT": "ON",
         "OKUFLOW_CUDA_ARCH_PROFILE": "release"
       }
     },

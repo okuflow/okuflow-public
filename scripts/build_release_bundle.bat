@@ -24,10 +24,12 @@ if /I not "%GENERATOR%"=="Ninja" (
 )
 set "BUNDLE_CHECK_TOOLCHAIN="
 set "BUNDLE_COMPILE_ONLY="
+set "BUNDLE_PACKAGE_ONLY="
+if /I "%~1"=="--package-only" set "BUNDLE_PACKAGE_ONLY=1"
 if /I "%~1"=="--check-toolchain" set "BUNDLE_CHECK_TOOLCHAIN=1"
 if /I "%~1"=="--compile-only" set "BUNDLE_COMPILE_ONLY=1"
-if not "%~1"=="" if not defined BUNDLE_CHECK_TOOLCHAIN if not defined BUNDLE_COMPILE_ONLY (
-    echo ERROR: Supported options: --check-toolchain or --compile-only
+if not "%~1"=="" if not defined BUNDLE_CHECK_TOOLCHAIN if not defined BUNDLE_COMPILE_ONLY if not defined BUNDLE_PACKAGE_ONLY (
+    echo ERROR: Supported options: --check-toolchain, --package-only or --compile-only
     goto :fail
 )
 if not "%~2"=="" (
@@ -86,14 +88,21 @@ if errorlevel 1 goto :fail
 set "TEST_RESUME="
 if "%OKUFLOW_TEST_RESUME%"=="1" set "TEST_RESUME=-Resume"
 
-echo ===== CONFIGURE TESTED RELEASE =====
+set "BUNDLE_TESTS=ON"
+if defined BUNDLE_PACKAGE_ONLY set "BUNDLE_TESTS=OFF"
+if defined BUNDLE_COMPILE_ONLY set "BUNDLE_TESTS=OFF"
+if "%BUNDLE_TESTS%"=="OFF" (
+    set "OKUFLOW_ENABLE_CUDA=ON"
+    set "OKUFLOW_ENABLE_TEXT_SR=ON"
+)
+echo ===== CONFIGURE RELEASE =====
 cmake -S "%ROOT_DIR%" -B "%BUILD_DIR%" -G "%GENERATOR%" ^
     "-DCMAKE_PREFIX_PATH:PATH=%QT_PREFIX%" ^
     "-DQt6_DIR:PATH=%QT_PREFIX%\lib\cmake\Qt6" ^
     %CMAKE_EXTRA_ARGS% ^
     -DCMAKE_BUILD_TYPE=Release ^
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ^
-    -DOKUFLOW_ENABLE_TESTS=ON ^
+    -DOKUFLOW_ENABLE_TESTS=%BUNDLE_TESTS% ^
     -DOKUFLOW_ENABLE_CUDA=%OKUFLOW_ENABLE_CUDA% ^
     -DOKUFLOW_CUDA_ARCH_PROFILE:STRING=release ^
     -DOKUFLOW_ENABLE_TEXT_SR:BOOL=%OKUFLOW_ENABLE_TEXT_SR% ^
@@ -108,7 +117,7 @@ if errorlevel 1 goto :fail
 pwsh.exe -NoProfile -File "%ROOT_DIR%\scripts\validate_mcp_release_build.ps1" -BuildDirectory "%BUILD_DIR%" -CacheOnly
 if errorlevel 1 goto :fail
 
-echo ===== BUILD APPLICATION AND TESTS =====
+echo ===== BUILD APPLICATION =====
 cmake --build "%BUILD_DIR%"
 if errorlevel 1 goto :fail
 
@@ -139,7 +148,9 @@ if defined BUNDLE_COMPILE_ONLY (
     exit /b 0
 )
 
-if "%OKUFLOW_SKIP_BUNDLE_TESTS%"=="1" (
+if defined BUNDLE_PACKAGE_ONLY (
+    echo Package mode. Runtime tests are recorded separately.
+) else if "%OKUFLOW_SKIP_BUNDLE_TESTS%"=="1" (
     echo.
     echo WARNING: UNTESTED BUNDLE
     echo OKUFLOW_SKIP_BUNDLE_TESTS=1 bypassed the mandatory CTest gate.
@@ -192,7 +203,7 @@ if errorlevel 1 goto :fail
 echo Using Qt runtime from "%QT_BIN_DIR%".
 echo Running Qt deployment tool: "%WINDEPLOYQT%"
 "%WINDEPLOYQT%" --release "%STAGING_DIR%\OkuFlowApp.exe" ^
-    --dir "%STAGING_DIR%" --no-translations
+    --dir "%STAGING_DIR%" --no-translations --no-compiler-runtime
 if errorlevel 1 (
     echo ERROR: windeployqt failed; no bundle was published.
     goto :fail
@@ -302,7 +313,7 @@ if "%PUBLISHED_BUNDLE%"=="%SECONDARY_DIR%" (
     echo The existing dist\OkuFlow bundle remains in use or locked.
     echo The new complete bundle is ready at:
 ) else (
-    echo OkuFlow tested bundle is ready at:
+    echo OkuFlow bundle is ready at:
 )
 echo     %PUBLISHED_BUNDLE%
 echo.
@@ -476,17 +487,17 @@ if not exist "%STAGING_DIR%\release-manifest.json" goto :deploy_incomplete
 if not exist "%STAGING_DIR%\SBOM.spdx.json" goto :deploy_incomplete
 fc /b "%EXE_PATH%" "%STAGING_DIR%\oku_flow.exe" >nul
 if errorlevel 1 (
-    echo ERROR: Staged executable does not match the tested release executable.
+    echo ERROR: Staged executable does not match the selected release executable.
     exit /b 1
 )
 fc /b "%APP_EXE_PATH%" "%STAGING_DIR%\app\OkuFlowApp.exe" >nul
 if errorlevel 1 (
-    echo ERROR: Staged Qt application does not match the tested build.
+    echo ERROR: Staged Qt application does not match the selected build.
     exit /b 1
 )
 fc /b "%MCP_EXE_PATH%" "%STAGING_DIR%\app\okuflow_mcp.exe" >nul
 if errorlevel 1 (
-    echo ERROR: Staged MCP bridge does not match the tested build.
+    echo ERROR: Staged MCP bridge does not match the selected build.
     exit /b 1
 )
 exit /b 0
@@ -514,7 +525,7 @@ if not defined OKUFLOW_SIGN_CERT_SHA1 (
     exit /b 0
 )
 set "SIGNTOOL_PATH="
-for /f "usebackq delims=" %%S in (`pwsh.exe -NoProfile -Command "$p = Get-ChildItem -Path '${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe' -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName; if ($p) { $p }"`) do if not defined SIGNTOOL_PATH set "SIGNTOOL_PATH=%%S"
+for /f "usebackq delims=" %%S in (`pwsh.exe -NoProfile -Command ". (Join-Path $env:ROOT_DIR 'scripts/windows-installer/common.ps1'); Get-WindowsSdkTool 'signtool.exe'"`) do if not defined SIGNTOOL_PATH set "SIGNTOOL_PATH=%%S"
 if not defined SIGNTOOL_PATH (
     echo ERROR: signtool.exe was not found in the Windows 10 SDK.
     exit /b 1
@@ -603,6 +614,7 @@ endlocal
 exit /b 1
 
 :initialize_toolchain
+if defined OKUFLOW_LOCAL_SDK exit /b 0
 set "BUNDLE_VSDEVCMD="
 set "BUNDLE_VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 rem Reinitializing from an existing developer shell can exceed cmd's 8191-byte

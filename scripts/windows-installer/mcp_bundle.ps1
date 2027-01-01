@@ -55,7 +55,7 @@ function Get-McpReleaseBuild([string]$BuildDirectory,[string]$Executable) {
 function Assert-McpNativeImports([string]$Executable) {
     # Select the same Visual Studio C++ family as tracked builds; never install a tool.
     . (Join-Path $PSScriptRoot '..\windows-build\resolve_vs.ps1')
-    $vs = Resolve-OkuFlowVsInstallation -Range '[17.0,)'
+    $vs = if ($env:OKUFLOW_LOCAL_SDK) { Get-OkuFlowKitTools } else { Resolve-OkuFlowVsInstallation -Range '[17.0,)' }
     if (-not $vs.DumpbinPath) { throw 'Visual Studio native import validation tool (dumpbin.exe) is unavailable.' }
     $dumpbin = $vs.DumpbinPath
     $imports = @(& $dumpbin /nologo /dependents $Executable)

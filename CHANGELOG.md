@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The Windows x64 release can be built in a local Windows VM with a software
+  display and published from Linux. Release notes report runtime checks
+  separately for the exact MSI and ZIP. See [hardware support](docs/gpu_support.md).
+
 ## [0.4.5] - 2027-01-01
 
 - Ultra Clear Text with DirectML is faster. The graphics card now picks the

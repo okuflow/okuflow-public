@@ -245,21 +245,18 @@ CUDA is the processing path; the CPU effects pipeline is deprecated. When the D3
 - Visual Studio 2022 with the Desktop C++ workload and Windows SDK.
 - Qt 6.12.0 for `msvc2022_64`, or matching overrides via `QT_PREFIX` / `Qt6_DIR`.
 - CMake 3.25 or newer (the checked-in schema-6 presets require it).
-- NVIDIA GPU plus CUDA Toolkit 12.9 if you want the default CUDA path.
-  CUDA 12.9 is the compatibility build for Pascal GTX 10-series (`sm_61`)
-  through RTX 50-series. CUDA 13 comparison builds require an explicit toolkit
-  root and retain Turing and newer targets; normal discovery cannot silently
-  select CUDA 13.
-  Physical GTX 1070 acceptance remains separate from compilation coverage.
-  `OKUFLOW_CUDA_TOOLKIT_ROOT` optionally selects a side-by-side toolkit in a
-  fresh build directory. See the [one-time toolchain comparison](cuda_toolchain_comparison.md)
-  for measured kernel results and the portable local installation.
+- The standard Windows x64 app and distribution builds include every backend.
+  Prepare the [Windows SDK and payloads](local_builder_inputs.md) or supply
+  equivalent tools. Compilation needs the NVIDIA compiler, AMDGPU-enabled
+  LLVM and Vulkan shader tools. It needs no GPU hardware. Use CUDA 13.4.92
+  for shipping. CUDA 12.9 development builds can target Pascal as well.
+  See [GPU families and feature support](gpu_support.md).
 - Optional: NVIDIA Video Effects runtime for Maxine SuperRes and Codex CLI
   for subscription-backed Read, Explain, and Assistant features. OkuFlow
   offers verified vendor downloads through `Setup & Downloads`.
 
 ## Build And Run
-From a Visual Studio x64 developer prompt or a PowerShell 7 session (`pwsh.exe`) with MSVC, Qt, and optionally CUDA on `PATH`:
+From a Visual Studio x64 developer prompt or PowerShell 7 with the project prerequisites installed, run the application locally.
 
 ```bat
 scripts\build_and_run.bat
@@ -269,12 +266,10 @@ From the WSL/Linux agent shell, run Windows-side commands through PowerShell 7
 with `pwsh.exe -NoProfile -Command '...'`, for example
 `pwsh.exe -NoProfile -Command 'Get-Date'`.
 
-The helper script:
-- configures `build\` with the Visual Studio 2022 generator,
-- clears stale CMake cache entries when the source path changes,
-- builds `oku_flow`,
-- prefers `build\cmake\Release\oku_flow.exe` when launching,
-- runs `windeployqt` automatically when it can find the Qt runtime.
+The helper configures the full `msvc-release` Ninja preset under
+`.work/build/dev`, builds, deploys Qt and runs the app. An explicit
+`OKUFLOW_ENABLE_CUDA=OFF` selects an isolated development build under
+`.work/build/dev-cpu`. Use the package builder for distribution.
 
 If Windows reports missing `Qt6*.dll` files, add the Qt `bin` directory to `PATH` or point `QT_PREFIX` / `Qt6_DIR` at the correct installation.
 
@@ -454,14 +449,12 @@ manifest uses `buildFacts.schema` 2 for the target, generator, configuration
 and CUDA versions, architecture list, linkage and hashes. Source, build,
 application, compiler, toolkit, runtime and license paths stay local.
 
-For a complete build-to-GitHub release, use `scripts/publish_windows_release.ps1`
-with a new version, reviewed notes, a previous MSI fixture and `-Publish`.
-It calls the tracked matrix and bundle gates, verifies both packages, exercises
-the installer only inside a disposable guest, then rehashes uploaded draft assets
-before publication. See [release automation](windows_distribution.md#automated-build-package-and-publication).
-The ordinary GitHub CPU/GUI workflow produces test evidence, not CUDA release
-downloads. Run the release command on a suitable NVIDIA/Windows machine with an
-explicitly free test desktop; it refuses partial/bypassed gates.
+For a complete Windows x64 package, use the [local VM builder](local_builder_inputs.md).
+[Publish the verified downloads](windows_distribution.md#automated-build-package-and-publication)
+from the host with Git, PowerShell 7 and the GitHub CLI. The build and publisher
+are independent of test hardware. Only matching receipts count toward the
+reported test coverage. The default development bundle command below retains
+its own CTest gate.
 
 ```bat
 scripts\build_release_bundle.bat

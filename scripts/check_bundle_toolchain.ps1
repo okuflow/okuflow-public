@@ -37,8 +37,8 @@ if ($env:VSCMD_VER -notmatch '^(17|18|19)\.' -or $env:VSCMD_ARG_TGT_ARCH -ne 'x6
     throw 'Initialize the Visual Studio x64 developer environment before bundle validation.'
 }
 # Environment claims alone are not compiler identity. Independently confirm
-# that the selected root is a registered VS 17+ C++ instance before trusting PATH.
-$installations = @(Find-OkuFlowVsInstallations -Range '[17.0,)')
+# that the selected root is a registered VS 17+ instance or hash-pinned kit before trusting PATH.
+$installations = @(if ($env:OKUFLOW_LOCAL_SDK) { Get-OkuFlowKitTools } else { Find-OkuFlowVsInstallations -Range '[17.0,)' })
 if (-not $installations.Count) { throw 'Installed Visual Studio C++ identity discovery failed.' }
 $selectedRoot = if ($env:VSINSTALLDIR) { [IO.Path]::GetFullPath($env:VSINSTALLDIR).TrimEnd('\','/') } else { '' }
 $registeredRoots = @($installations | ForEach-Object { $_.InstallationPath })
