@@ -649,9 +649,9 @@ try {
     if ($ExcludeGui) { Write-Host 'PARTIAL VALIDATION: GUI checks remain pending; not the full release gate.' }
     if ($unresolved.Count -or $errors.Count -or $capability.state -in 'Failed', 'Blocked') { exit 1 }
     if ($CapabilityProfile -ceq 'windows-release' -and $env:OKUFLOW_RELEASE_TEST_REPORT) {
-        $report = $env:OKUFLOW_RELEASE_TEST_REPORT
-        if (Test-Path -LiteralPath $report) { throw 'Release test report must have a fresh path.' }
-        $capability | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $report -Encoding utf8NoBOM
+        $releaseReportPath = $env:OKUFLOW_RELEASE_TEST_REPORT
+        if (Test-Path -LiteralPath $releaseReportPath) { throw 'Release test report must have a fresh path.' }
+        $capability | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $releaseReportPath -Encoding utf8NoBOM
     }
     exit 0
 } catch {

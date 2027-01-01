@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-# Private command-line CTest fixtures only; never executes a gui-labeled test.
+# Private command-line CTest fixtures only, including a stand-in for the GUI partition.
 param([Parameter(Mandatory)][string]$CMake)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -615,6 +615,36 @@ set(OKUFLOW_ENABLE_CUDA ON CACHE BOOL "fixture" FORCE)
     }
     Invoke-Gate -Options @('-CapabilityProfile', 'windows-cpu') -Expected 1 -Contains 'disagrees with the configured CUDA build'
     Invoke-Gate -Options @('-CapabilityProfile', 'windows-cuda-kernels', '-Test', 'yuv_color_conversion_cuda') -Expected 1 -Contains 'Capability NotRun'
+    # Execute the full report path after reading real JUnit XML. Only the
+    # private, command-line stand-in runs in the GUI partition.
+    $releaseFixture = @'
+cmake_minimum_required(VERSION 3.23)
+project(ReleaseReport NONE)
+enable_testing()
+set(OKUFLOW_ENABLE_CUDA ON CACHE BOOL "fixture" FORCE)
+add_test(NAME fixture_release_gui COMMAND "${CMAKE_COMMAND}" -E true)
+set_tests_properties(fixture_release_gui PROPERTIES LABELS "gui")
+add_test(NAME portable_amd COMMAND "@PWSH@" -NoProfile -Command "exit 77")
+set_tests_properties(portable_amd PROPERTIES LABELS "gpu" SKIP_RETURN_CODE 77)
+'@
+    $releaseFixture = $releaseFixture.Replace('@PWSH@', $pwshPath)
+    foreach ($name in (Get-CapabilityRequirements 'windows-release').tests) {
+        if ($name -ne 'portable_amd') {
+            $releaseFixture += "`nadd_test(NAME $name COMMAND `"`${CMAKE_COMMAND}`" -E true)"
+        }
+    }
+    Configure-Fixture $releaseFixture
+    $savedReport = $env:OKUFLOW_RELEASE_TEST_REPORT
+    try {
+        $env:OKUFLOW_RELEASE_TEST_REPORT = Join-Path $root 'release-tests.json'
+        Invoke-Gate -Options @('-CapabilityProfile', 'windows-release', '-GuiDesktopMode', 'Private', '-Parallel', '2') -Expected 0 -Contains 'Capabilities (windows-release): Passed'
+        $receipt = Get-Content -LiteralPath $env:OKUFLOW_RELEASE_TEST_REPORT -Raw | ConvertFrom-Json
+        Assert-Contract ($receipt.profile -ceq 'windows-release' -and $receipt.state -ceq 'Passed') 'Missing release verdict after processing JUnit.'
+        $unavailable = @($receipt.cases | Where-Object state -CEQ 'Unavailable')
+        Assert-Contract ($unavailable.Count -eq 1 -and $unavailable[0].name -ceq 'portable_amd' -and $unavailable[0].sourceStatus -ceq 'Skipped') 'Device skip missing in release report.'
+    } finally {
+        $env:OKUFLOW_RELEASE_TEST_REPORT = $savedReport
+    }
     # Verify CTest <skipped> infrastructure failures classify as Failed, never Skipped.
     [xml]$missingReqXml = '<testcase name="req_missing" status="notrun" time="0"><skipped type="notrun" message="Required Files Missing"/><system-out>Required Files Missing</system-out></testcase>'
     Assert-Contract ((Get-CaseResult $missingReqXml.testcase) -eq 'Failed') 'Required Files Missing was misclassified as Skipped.'
