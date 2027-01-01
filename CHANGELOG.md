@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.5] - 2027-01-01
+
 - Ultra Clear Text with DirectML is faster. The graphics card now picks the
   best letter itself, calculates with FP16 and reads short lines on a narrower
   row. Preparing the picture for DirectML, Vulkan and CPU is faster, too.

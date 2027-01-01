@@ -30,6 +30,45 @@ assertion is refused. Older build trees need reconfiguration and a successful
 application build. These checks do
 not establish GPU, driver, installer-guest or public-release acceptance.
 
+## Published 0.4.5 (2027-01-01)
+
+[GitHub v0.4.5](https://github.com/okuflow/okuflow-public/releases/tag/v0.4.5) contains the unsigned Windows x64 installer
+and portable ZIP corresponding to public commit `38656dc7650dfd7d6860a642eb457fd76f3e0a6f`.
+The release process downloaded all three draft files and checked their sizes
+and SHA-256 digests against the originals before publication.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `OkuFlow-0.4.5-windows-x64.zip` | 1,536,894,976 | `52c921856fd139bba76b58eac5a421f4fc1220f98a5012383c3e37fdc9b1ad76` |
+| `OkuFlow-0.4.5-x64.msi` | 1,433,538,560 | `f13b42772b0ab239928c78e10e20e924d68a9c53335194384c44e5ac6234eab1` |
+| `SHA256SUMS.txt` | 186 | `cba5f371dadce23a802c50c285260b7672aa510b6a5a908631445c62aa1d4677` |
+
+All 24 translation catalogs passed with 1,013 entries each. The CPU run had
+370 passes and 10 skips. The CUDA selection had 20 passes and 6 skips.
+The full Windows release bundle had 387 passes and 11 skips, with no
+unresolved cases. All 68 GUI tests passed. The skips in the bundle were
+nine optional video tests and two Radeon hardware tests on the RTX 4090
+build PC. Windows Sandbox passed 465 checks, including clean installation,
+upgrade from 0.4.4, downgrade rejection, both shortcuts, uninstall and
+preservation of user data. All 221 installed files matched the bundle.
+
+The Radeon RX 6400 ran native HIP image processing and all nine Ultra Clear
+Text model combinations in separate tests on generated images. Nine CUDA
+test programs passed on the RTX 4090. The same programs started and returned
+the expected skip code 77 in Windows Sandbox without a loadable NVIDIA
+driver or GPU access. The full build used a PC with the CUDA SDK and an
+RTX 4090. End-to-end compilation on a PC without a physical GPU remains
+untested.
+
+Earlier attempts stopped before upload. Moving temporary test files to
+faster storage resolved three timeouts. A later run completed its tests
+but could not save the report because its path shared a PowerShell variable
+with XML results. After the fix the release run repeated the CPU, CUDA
+and bundle checks from scratch.
+
+This release went to GitHub only. No WinGet or Microsoft Store submission
+was made.
+
 ## Published 0.4.4 (2026-12-25)
 
 [GitHub v0.4.4](https://github.com/Cem-Kaya/okuflow-public/releases/tag/v0.4.4)
